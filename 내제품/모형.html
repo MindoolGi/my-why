@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>모형 — 같이 시키기</title>
+<style>
+  body { margin: 0; font-family: sans-serif; background: #eee; color: #000; }
+  .tool { max-width: 390px; margin: 0 auto; padding: 8px; background: #fff; border-bottom: 1px dashed #888; font-size: 12px; }
+  .tool p { margin: 4px 0; color: #555; }
+  .tool button { font-size: 12px; margin: 2px; padding: 4px 6px; border: 1px solid #888; background: #fff; }
+  .tool button.on { background: #000; color: #fff; }
+  .phone { width: 390px; max-width: 100%; box-sizing: border-box; margin: 12px auto; padding: 16px; min-height: 640px; background: #fff; border: 2px solid #000; }
+  .id { font-size: 11px; color: #666; border-bottom: 1px solid #ccc; padding-bottom: 4px; margin-bottom: 12px; }
+  h1 { font-size: 18px; margin: 0 0 12px; }
+  .box { border: 1px solid #888; background: #ddd; padding: 10px; margin: 8px 0; font-size: 14px; }
+  .row { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid #ccc; font-size: 14px; }
+  label { display: block; font-size: 13px; margin-top: 10px; }
+  .field { border: 1px solid #888; background: #fff; padding: 8px; margin-top: 4px; min-height: 18px; font-size: 14px; }
+  .field.empty { color: #aaa; }
+  .hint { font-size: 13px; margin-top: 4px; }
+  .err { border: 2px solid #000; padding: 10px; margin: 8px 0; font-size: 14px; }
+  .tag { font-size: 11px; color: #666; margin-top: 14px; }
+  .btn { display: block; width: 100%; box-sizing: border-box; padding: 12px; margin-top: 16px; border: 2px solid #000; background: #ccc; font-size: 15px; }
+  .btn.sub { background: #fff; border: 1px solid #888; }
+  .btn[disabled] { background: #fff; color: #aaa; border: 2px dashed #aaa; }
+  .na { color: #666; font-size: 13px; }
+  .fake { font-size: 11px; color: #666; margin-top: 12px; }
+  .screen, .state { display: none; }
+  .screen.on, .state.on { display: block; }
+</style>
+</head>
+<body>
+
+<div class="tool">
+  <p>모형 조작 (제품 화면이 아님) · 금액·가게·장소는 가짜 데이터</p>
+  <div id="nav-screen"></div>
+  <div id="nav-state"></div>
+</div>
+
+<div class="phone">
+
+  <!-- S01 -->
+  <div class="screen" id="S01">
+    <div class="id">S01 · 먹고 싶은 것 올리기 (글 올린 사람 A)</div>
+    <div class="state" data-s="정상">
+      <h1>먹고 싶은 것 올리기</h1>
+      <label>가게</label><div class="field">○○분식</div>
+      <label>가게 최소주문금액</label><div class="field">14,000원</div>
+      <label>내 메뉴와 가격</label><div class="field">떡볶이 세트 7,500원</div>
+      <label>먹을 시간</label><div class="field">19:30</div>
+      <label>만날 곳 (여기서 배달을 받아요)</label><div class="field">A동 1층 앞 ▾</div>
+      <button class="btn" data-go="S02">근처에 같이 시킬 사람 찾기</button>
+    </div>
+    <div class="state" data-s="빈">
+      <h1>먹고 싶은 것 올리기</h1>
+      <div class="box">혼자 시키기엔 최소주문금액이 높을 때, 같은 가게에서 같이 시킬 근처 자취생을 찾아 드려요. 가게와 금액은 배달앱에서 보고 적어 주세요.</div>
+      <label>가게</label><div class="field empty"></div>
+      <label>가게 최소주문금액</label><div class="field empty"></div>
+      <label>내 메뉴와 가격</label><div class="field empty"></div>
+      <label>먹을 시간</label><div class="field empty"></div>
+      <label>만날 곳 (여기서 배달을 받아요)</label><div class="field empty">▾</div>
+      <button class="btn" data-go="S01" data-st="에러">근처에 같이 시킬 사람 찾기</button>
+    </div>
+    <div class="state" data-s="기다림">
+      <h1>먹고 싶은 것 올리기</h1>
+      <div class="box">근처에 알리는 중…</div>
+    </div>
+    <div class="state" data-s="에러">
+      <h1>먹고 싶은 것 올리기</h1>
+      <div class="tag">에러 ① 입력이 빠졌을 때</div>
+      <label>내 메뉴와 가격</label><div class="field empty"></div>
+      <div class="hint">메뉴 가격을 적어 주세요. 둘이 합쳐 최소주문금액을 넘는지 계산할 때 써요.</div>
+      <div class="tag">에러 ② 알림을 보내지 못했을 때</div>
+      <div class="err">알림을 보내지 못했어요. 적은 내용은 그대로 있어요.</div>
+      <button class="btn" data-go="S02" data-st="빈">다시 보내기</button>
+    </div>
+  </div>
+
+  <!-- S02 -->
+  <div class="screen" id="S02">
+    <div class="id">S02 · 같이 시킬 사람 기다리기 (A)</div>
+    <div class="state" data-s="정상">
+      <h1>같이 시킬 사람 기다리기</h1>
+      <div class="box">
+        <div class="row"><span>B님</span><span>라볶이 7,000원</span></div>
+        <div class="hint">둘이 합쳐 14,500원 · 최소주문금액 14,000원을 넘어요.</div>
+      </div>
+      <button class="btn" data-go="S04">B님과 같이 시키기</button>
+    </div>
+    <div class="state" data-s="빈">
+      <h1>같이 시킬 사람 기다리기</h1>
+      <div class="box">아직 같이 시키겠다는 사람이 없어요. 19:30 전까지 계속 찾아요.</div>
+      <button class="btn sub" data-go="S01">그만 찾기</button>
+    </div>
+    <div class="state" data-s="기다림">
+      <h1>같이 시킬 사람 기다리기</h1>
+      <div class="box">같이 시키겠다는 사람이 있는지 보는 중…</div>
+    </div>
+    <div class="state" data-s="에러">
+      <h1>같이 시킬 사람 기다리기</h1>
+      <div class="tag">에러 ① 먹을 시간까지 응한 사람이 없을 때</div>
+      <div class="err">19:30까지 같이 시킬 사람이 없었어요. 적은 내용으로 다시 올릴 수 있어요.</div>
+      <button class="btn" data-go="S01">다시 올리기</button>
+      <div class="tag">에러 ② 불러오지 못했을 때</div>
+      <div class="err">같이 시키겠다는 사람을 보여 드리지 못했어요.</div>
+      <button class="btn sub" data-go="S02">다시 보기</button>
+    </div>
+  </div>
+
+  <!-- S03 -->
+  <div class="screen" id="S03">
+    <div class="id">S03 · 같이 시키자는 요청 (알림 받은 사람 B)</div>
+    <div class="state" data-s="정상">
+      <h1>같이 시키자는 요청</h1>
+      <div class="box">A님이 ○○분식 떡볶이 세트를 먹길 원합니다. 셰어 하실 분?</div>
+      <div class="row"><span>가게</span><span>○○분식 (최소주문금액 14,000원)</span></div>
+      <div class="row"><span>먹을 시간</span><span>19:30</span></div>
+      <div class="row"><span>만날 곳</span><span>A동 1층 앞</span></div>
+      <label>같은 가게에서 내 메뉴와 가격</label><div class="field">라볶이 7,000원</div>
+      <button class="btn" data-go="S04" data-st="기다림">이 가게에서 같이 시키기</button>
+    </div>
+    <div class="state" data-s="빈">
+      <h1>같이 시키자는 요청</h1>
+      <div class="box">지금 근처에 같이 시킬 사람을 찾는 글이 없어요. 먹고 싶은 걸 직접 올려 보세요.</div>
+      <button class="btn" data-go="S01" data-st="빈">먹고 싶은 것 올리기</button>
+    </div>
+    <div class="state" data-s="기다림">
+      <h1>같이 시키자는 요청</h1>
+      <div class="box">요청을 불러오는 중…</div>
+    </div>
+    <div class="state" data-s="에러">
+      <h1>같이 시키자는 요청</h1>
+      <div class="tag">에러 ① A가 이미 다른 사람과 짝이 됐을 때</div>
+      <div class="err">A님은 이미 다른 사람과 같이 시키기로 했어요.</div>
+      <button class="btn" data-go="S01" data-st="빈">먹고 싶은 것 올리기</button>
+      <div class="tag">에러 ② 입력이 빠졌을 때</div>
+      <label>같은 가게에서 내 메뉴와 가격</label><div class="field empty"></div>
+      <div class="hint">내 메뉴와 가격을 적어 주세요.</div>
+    </div>
+  </div>
+
+  <!-- S04 -->
+  <div class="screen" id="S04">
+    <div class="id">S04 · 각자 낼 금액 (A)</div>
+    <div class="state" data-s="정상">
+      <h1>각자 낼 금액</h1>
+      <div class="box">○○분식 · 최소주문금액 14,000원</div>
+      <div class="row"><span>나 · 떡볶이 세트</span><span>7,500원</span></div>
+      <div class="row"><span>B님 · 라볶이</span><span>7,000원</span></div>
+      <div class="row"><span>합계</span><span>14,500원 (넘었어요)</span></div>
+      <div class="row"><span>배달팁 3,500원</span><span>1,750원씩</span></div>
+      <div class="row"><span>내가 낼 돈</span><span>9,250원</span></div>
+      <div class="row"><span>B님이 낼 돈</span><span>8,750원</span></div>
+      <div class="box">B님이 자기 몫 8,750원을 먼저 보내면, 받은 뒤에 내가 배달앱에서 주문해요. 이 앱에서는 돈이 오가지 않아요.</div>
+      <div class="tag">B가 "보냈어요"를 누르기 전</div>
+      <button class="btn" disabled>B님 몫을 받고 배달앱에서 주문했어요</button>
+      <div class="hint">B님이 보내면 누를 수 있어요.</div>
+      <div class="tag">B가 "보냈어요"를 누른 뒤</div>
+      <button class="btn" data-go="S04-P" data-st="빈">B님 몫을 받고 배달앱에서 주문했어요</button>
+      <button class="btn sub" data-go="S01" data-st="빈">마음이 바뀌었어요. 오늘은 배달시키지 않을래요.</button>
+    </div>
+    <div class="state" data-s="빈">
+      <p class="na">해당 없음 — S02·S03에서 짝이 정해져야 들어온다.</p>
+    </div>
+    <div class="state" data-s="기다림">
+      <h1>각자 낼 금액</h1>
+      <div class="tag">기다림 ① 계산하는 동안</div>
+      <div class="box">각자 낼 금액을 계산하는 중…</div>
+      <div class="tag">기다림 ② B의 화면 — 보내기 전</div>
+      <div class="row"><span>나 · 라볶이</span><span>7,000원</span></div>
+      <div class="row"><span>A님 · 떡볶이 세트</span><span>7,500원</span></div>
+      <div class="row"><span>내가 낼 돈</span><span>8,750원</span></div>
+      <div class="box">A님에게 내 몫 8,750원을 먼저 보내 주세요. A님이 받으면 배달앱에서 주문해요.</div>
+      <button class="btn">보냈어요</button>
+      <div class="tag">기다림 ② B의 화면 — 보낸 뒤</div>
+      <div class="box">보냈어요. A님이 주문하기를 기다리는 중이에요. 주문하면 이 화면이 바뀌어요.</div>
+      <p class="fake">(모형: A가 누르면 다음 화면으로 넘어간다)</p>
+      <button class="btn sub" data-go="S01" data-st="빈">마음이 바뀌었어요. 오늘은 배달시키지 않을래요.</button>
+      <button class="btn sub" data-go="S05">A가 주문했다고 치기</button>
+    </div>
+    <div class="state" data-s="에러">
+      <h1>각자 낼 금액</h1>
+      <div class="tag">에러 ① 둘이 합쳐도 최소주문금액보다 적을 때</div>
+      <div class="row"><span>합계</span><span>13,000원</span></div>
+      <div class="err">둘이 합쳐도 최소주문금액까지 1,000원이 모자라요. 더 담지 않으려면 이번엔 같이 시키지 않는 게 좋아요.</div>
+      <button class="btn" data-go="S01">이번엔 같이 시키지 않기</button>
+      <div class="tag">에러 ② 상대가 그만뒀을 때</div>
+      <div class="err">B님이 같이 시키기를 그만뒀어요.</div>
+      <button class="btn sub" data-go="S02" data-st="빈">다시 찾기</button>
+    </div>
+  </div>
+
+  <!-- S04-P -->
+  <div class="screen" id="S04-P">
+    <div class="id">S04-P · B님 몫을 받았는지 확인 (A, 팝업)</div>
+    <div class="state" data-s="정상">
+      <div class="err">
+        <h1>B님 몫을 받았나요?</h1>
+        <p>송금 내역에서 8,750원이 들어왔는지 보고, 받았으면 아래 칸에 확인 이라고 적어 주세요.</p>
+        <div class="field">확인</div>
+        <button class="btn" data-go="S05">받았어요. 주문했어요</button>
+        <button class="btn sub" data-go="S04">아직 안 받았어요</button>
+      </div>
+    </div>
+    <div class="state" data-s="빈">
+      <div class="err">
+        <h1>B님 몫을 받았나요?</h1>
+        <p>송금 내역에서 8,750원이 들어왔는지 보고, 받았으면 아래 칸에 확인 이라고 적어 주세요.</p>
+        <div class="field empty"></div>
+        <button class="btn" disabled>받았어요. 주문했어요</button>
+        <button class="btn sub" data-go="S04">아직 안 받았어요</button>
+        <p class="fake">(모형: 칸에 적었다고 치려면 위 조작줄에서 '정상')</p>
+      </div>
+    </div>
+    <div class="state" data-s="기다림">
+      <p class="na">해당 없음 — 불러올 것 없이 S04의 금액을 보여 준다.</p>
+    </div>
+    <div class="state" data-s="에러">
+      <div class="err">
+        <h1>B님 몫을 받았나요?</h1>
+        <p>송금 내역에서 8,750원이 들어왔는지 보고, 받았으면 아래 칸에 확인 이라고 적어 주세요.</p>
+        <div class="field">확인함</div>
+        <div class="hint">'확인'이라고 적어 주세요.</div>
+        <button class="btn" disabled>받았어요. 주문했어요</button>
+        <button class="btn sub" data-go="S04">아직 안 받았어요</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- S05 -->
+  <div class="screen" id="S05">
+    <div class="id">S05 · 만나서 받기 (A·B) — ★④ 실험 결과에 따라 바뀔 수 있음</div>
+    <div class="state" data-s="정상">
+      <h1>만나서 받기</h1>
+      <div class="box">19:30 · A동 1층 앞에서 만나요.</div>
+      <div class="row"><span>나</span><span>떡볶이 세트</span></div>
+      <div class="row"><span>B님</span><span>라볶이</span></div>
+      <label>오늘 입은 옷 (상대가 나를 알아볼 수 있게)</label><div class="field empty">예: 검은 패딩, 흰 모자</div>
+      <div class="row"><span>B님 옷</span><span>회색 후드티</span></div>
+      <div class="tag">B가 아직 안 적었을 때</div>
+      <div class="hint">B님이 아직 입은 옷을 적지 않았어요.</div>
+      <button class="btn" data-go="S05" data-st="기다림">받았어요</button>
+    </div>
+    <div class="state" data-s="빈">
+      <p class="na">해당 없음 — S04에서 주문해야 들어온다.</p>
+    </div>
+    <div class="state" data-s="기다림">
+      <h1>만나서 받기</h1>
+      <div class="box">B님이 받았는지 기다리는 중…</div>
+      <p class="fake">(모형: B가 누르면 다음 화면으로 넘어간다)</p>
+      <button class="btn sub" data-go="S05-P">B가 눌렀다고 치기</button>
+    </div>
+    <div class="state" data-s="에러">
+      <h1>만나서 받기</h1>
+      <div class="err">약속 시간이 10분 지났어요. 만나지 못했다면 알려 주세요.</div>
+      <button class="btn" data-go="S05-P" data-st="에러">못 만났어요</button>
+    </div>
+  </div>
+
+  <!-- S05-P -->
+  <div class="screen" id="S05-P">
+    <div class="id">S05-P · 같이 시켜 먹기 끝 (팝업)</div>
+    <div class="state" data-s="정상">
+      <div class="err">
+        <h1>같이 시켜 먹기 끝</h1>
+        <div class="row"><span>내 메뉴</span><span>떡볶이 세트</span></div>
+        <div class="row"><span>내가 낸 돈</span><span>9,250원</span></div>
+        <p>더 담지 않았어요.</p>
+        <button class="btn" data-go="S01" data-st="빈">처음으로</button>
+      </div>
+    </div>
+    <div class="state" data-s="빈">
+      <p class="na">해당 없음 — 받은 뒤에만 뜬다.</p>
+    </div>
+    <div class="state" data-s="기다림">
+      <p class="na">해당 없음 — 불러올 것 없이 S05의 내용을 보여 준다.</p>
+    </div>
+    <div class="state" data-s="에러">
+      <div class="err">
+        <h1>같이 시켜 먹기 끝</h1>
+        <p>만나지 못한 일로 남겼어요.</p>
+        <button class="btn" data-go="S01" data-st="빈">처음으로</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  var screens = ['S01', 'S02', 'S03', 'S04', 'S04-P', 'S05', 'S05-P'];
+  var states = ['정상', '빈', '기다림', '에러'];
+  var cur = 'S01', st = '빈';
+
+  function render() {
+    screens.forEach(function (id) {
+      var el = document.getElementById(id);
+      el.classList.toggle('on', id === cur);
+      el.querySelectorAll('.state').forEach(function (s) {
+        s.classList.toggle('on', id === cur && s.dataset.s === st);
+      });
+    });
+    document.querySelectorAll('#nav-screen button').forEach(function (b) { b.classList.toggle('on', b.textContent === cur); });
+    document.querySelectorAll('#nav-state button').forEach(function (b) { b.classList.toggle('on', b.textContent === st); });
+  }
+
+  function navButtons(holder, list, onPick) {
+    list.forEach(function (name) {
+      var b = document.createElement('button');
+      b.textContent = name;
+      b.onclick = function () { onPick(name); render(); };
+      document.getElementById(holder).appendChild(b);
+    });
+  }
+
+  navButtons('nav-screen', screens, function (id) { cur = id; st = '정상'; });
+  navButtons('nav-state', states, function (s) { st = s; });
+
+  document.addEventListener('click', function (e) {
+    var go = e.target.dataset && e.target.dataset.go;
+    if (!go) return;
+    cur = go;
+    st = e.target.dataset.st || '정상';
+    render();
+  });
+
+  render();
+</script>
+</body>
+</html>
