@@ -17,7 +17,9 @@ const POLL_MS = 3000;
 // ── 나 (Supabase Auth 가입·로그인 — 이메일을 확인하지 않는다, PRD 3절) ──
 let me = null;
 function setMe(user) {
-  me = user ? { id: user.id, email: user.email, name: (user.user_metadata && user.user_metadata.nickname) || String(user.email).split('@')[0] } : null;
+  const md = (user && user.user_metadata) || {};
+  me = user ? { id: user.id, email: user.email, name: md.nickname || String(user.email).split('@')[0], birthDate: md.birth_date || null, birthTime: md.birth_time || null } : null;
+  S.rec = null;
   S.postId = me ? localStorage.getItem('postId:' + me.id) : null;
   S.post = null; S.replies = null; S.local = null; S.errors = {}; S.flash = null; S.loading = null;
   S.rooms = null; S.chatId = null; S.msgs = null; S.joins = [];
@@ -72,6 +74,7 @@ function view() {
   if (S.local === 'S06') return 'S06';
   if (S.local === 'LIST') return 'LIST';
   if (S.local === 'ROOMS') return 'ROOMS';
+  if (S.local === 'MENU') return 'MENU';
   if (S.local === 'CHAT') return 'CHAT';
   if (S._taken) return 'TAKEN';
   if (S.local === 'S03') return 'S03';
@@ -125,14 +128,52 @@ function S00() {
 }
 
 function S06() {
+  const dark = document.documentElement.dataset.theme === 'dark';
+  const has = !!me.birthDate;
   return `<h1>내 정보</h1>
+  <div class="section-title">계정</div>
   <table><tr><td>이메일</td><td>${esc(me.email)}</td></tr><tr><td>지금 별명</td><td>${esc(me.name)}</td></tr></table>
   ${field('f_newnick', '새 별명')}
   <p class="hint">별명은 같이 시킬 사람에게 보여요. 이미 올린 글의 이름은 바뀌지 않아요.</p>
-  ${S.meMsg ? `<p>${esc(S.meMsg)}</p>` : ''}
-  ${S.loading ? `<p class="wait">${S.loading}</p>` : `<button class="main" data-act="saveNick">별명 바꾸기</button>`}
-  <button class="sub" data-act="meBack">돌아가기</button>
+  ${S.meMsg ? `<p class="ok">${esc(S.meMsg)}</p>` : ''}
+  <button class="sub" data-act="saveNick">별명 바꾸기</button>
+
+  <div class="section-title">화면</div>
+  <button class="setting" data-act="toggleTheme" role="switch" aria-checked="${dark}"><span>다크 모드</span><span class="switch${dark ? ' on' : ''}"><i></i></span></button>
+
+  <div class="section-title">사주 정보 <small>선택</small></div>
+  <p class="hint">"오늘의 메뉴" 추천에만 써요. 추천받을 때 Google Gemini로 보내져요. 넣지 않아도 다른 기능은 모두 쓸 수 있어요.</p>
+  <div class="row"><div>${field('f_bdate', '생년월일', 'date', 'min="1900-01-01" max="2100-12-31"')}</div><div>${field('f_btime', '태어난 시 <span class="hint">모르면 비워요</span>', 'time')}</div></div>
+  ${S.birthMsg ? `<p class="ok">${esc(S.birthMsg)}</p>` : ''}
+  <div class="row"><button class="sub" data-act="saveBirth">${has ? '사주 정보 바꾸기' : '사주 정보 넣기'}</button>${has ? '<button class="sub" data-act="clearBirth">지우기</button>' : ''}</div>
+  ${S.loading ? `<p class="wait">${S.loading}</p>` : ''}
+
+  <div class="section-title"></div>
   <button class="sub" data-act="logout">로그아웃</button>`;
+}
+
+// ── S10 오늘의 메뉴 (사주 · Gemini) ───────────────────────────────
+const recKey = () => 'rec:' + me.id + ':' + new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+function recState() { if (!S.rec) S.rec = { msgs: JSON.parse(localStorage.getItem(recKey()) || '[]'), loading: false, err: null }; return S.rec; }
+const fmtBot = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^\s*[*-] /gm, '• ');
+function MENU() {
+  if (!me.birthDate) return `<h1>오늘의 메뉴</h1>
+    <div class="box"><p>생년월일을 넣으면 사주로 오늘의 메뉴를 추천해 드려요. 넣지 않아도 다른 기능은 모두 쓸 수 있어요.</p>
+    <button class="main" data-act="toMe">내 정보에서 넣기</button></div>`;
+  const r = recState();
+  const chat = r.msgs.map((m) => m.role === 'user'
+    ? `<div class="msg mine"><div class="bubble">${esc(m.text)}</div></div>`
+    : `<div class="msg bot"><div class="msg-who">메뉴 도우미</div><div class="bubble">${fmtBot(m.text)}</div></div>`).join('');
+  return `<h1>오늘의 메뉴</h1>
+    <p class="hint">재미로 보는 추천이에요. 사주는 과학적 근거가 없어요.</p>
+    <div class="msgs">${chat}</div>
+    ${r.loading ? '<p class="wait">사주를 읽고 메뉴를 고르는 중…</p>' : ''}
+    ${r.err ? `<div class="box error"><p>${esc(r.err)}</p></div>` : ''}
+    ${!r.msgs.length && !r.loading ? '<button class="main" data-act="askRec">오늘의 메뉴 추천받기</button>' : ''}`;
+}
+function recFoot() {
+  const r = S.rec; if (!me.birthDate || !r || !r.msgs.length) return '';
+  return `<form class="composer" data-act="sendRec"><input id="f_rec" autocomplete="off" maxlength="300" placeholder="예: 매운 건 빼 주세요"><button type="submit" aria-label="보내기" ${r.loading ? 'disabled' : ''}>${ICON_SEND}</button></form>`;
 }
 
 function S01() {
@@ -330,7 +371,7 @@ function chatFoot() {
 }
 
 const TAKEN = () => `<h1>같이 시키자는 요청</h1><div class="box error"><p>${esc(S._taken.a_name)}님은 이미 다른 사람과 같이 시키기로 했어요.</p></div><button class="main" data-act="leaveToS01">먹고 싶은 것 올리기</button>`;
-const SCREENS = { ROOMS, CHAT, LIST, TAKEN, S00, S06, S01, S02, S03, S03E1, S04, S04E1, S04E2, S04P, S05, S05P, B_WAIT, LOADING: () => `<p class="wait">불러오는 중…</p>` };
+const SCREENS = { MENU, ROOMS, CHAT, LIST, TAKEN, S00, S06, S01, S02, S03, S03E1, S04, S04E1, S04E2, S04P, S05, S05P, B_WAIT, LOADING: () => `<p class="wait">불러오는 중…</p>` };
 
 // 머리띠: 서비스 이름
 const topBar = () => `<header class="top"><span class="brand"><span class="auth-mark"><i></i><i></i></span>같이 시켜 먹기</span><span class="who">${esc(me.name)}님</span></header>` +
@@ -338,21 +379,22 @@ const topBar = () => `<header class="top"><span class="brand"><span class="auth-
 // 아래 탭: 홈(지금 하던 화면) · 내 정보(S06)
 const ICON_HOME = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9v11h4.5v-6h4v6h4.5V9"/></svg>';
 const ICON_ME = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.4-3.8 4.2-5.8 7.5-5.8s6.1 2 7.5 5.8"/></svg>';
+const ICON_MENU = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5h16a8 8 0 0 1-16 0z"/><path d="M9 8.5c0-1.5 1.2-1.8 1.2-3.3M13 8.5c0-1.5 1.2-1.8 1.2-3.3"/></svg>';
 const ICON_CHAT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4.5 5.5h15v10h-8l-4.5 3.5v-3.5h-2.5z"/></svg>';
 const ICON_LIVE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M13.5 2.5 5 13.5h6l-1 8 8.5-11h-6z"/></svg>';
 const tabBar = (v) => {
-  const cur = v === 'S06' ? 'me' : (v === 'LIST' || v === 'S03' || v === 'TAKEN') ? 'live' : (v === 'ROOMS' || v === 'CHAT') ? 'chat' : 'home';
+  const cur = v === 'S06' ? 'me' : (v === 'LIST' || v === 'S03' || v === 'TAKEN') ? 'live' : (v === 'ROOMS' || v === 'CHAT') ? 'chat' : v === 'MENU' ? 'menu' : 'home';
   const u = (S.rooms || []).reduce((a, r) => a + unreadOf(r), 0);
   const n = (S.openList || []).length;
   const t = (key, act, icon, label, badge = '') => `<button class="tab${cur === key ? ' on' : ''}" data-act="${act}">${icon}${badge}<span>${label}</span></button>`;
-  return `<nav class="tabbar">${t('home', 'tabHome', ICON_HOME, '홈')}${t('live', 'tabLive', ICON_LIVE, '실시간', n ? `<span class="badge">${n > 9 ? '9+' : n}</span>` : '')}${t('chat', 'tabChat', ICON_CHAT, '채팅방', u ? `<span class="badge">${u > 9 ? '9+' : u}</span>` : '')}${t('me', 'toMe', ICON_ME, '내 정보')}</nav>`;
+  return `<nav class="tabbar">${t('home', 'tabHome', ICON_HOME, '홈')}${t('live', 'tabLive', ICON_LIVE, '실시간', n ? `<span class="badge">${n > 9 ? '9+' : n}</span>` : '')}${t('menu', 'tabMenu', ICON_MENU, '오늘의 메뉴')}${t('chat', 'tabChat', ICON_CHAT, '채팅방', u ? `<span class="badge">${u > 9 ? '9+' : u}</span>` : '')}${t('me', 'toMe', ICON_ME, '내 정보')}</nav>`;
 };
 
 let lastHtml = '', lastView = '', lastInner = '', lastFoot = '';
 function render() {
   const v = view();
   const inner = (me && v !== 'CHAT' ? topBar() : '') + SCREENS[v]();
-  const foot = v === 'CHAT' ? chatFoot() : (me ? tabBar(v) : '');
+  const foot = v === 'CHAT' ? chatFoot() : (me ? (v === 'MENU' ? recFoot() : '') + tabBar(v) : '');
   const key = v + '|' + inner + '|' + foot;
   if (key === lastHtml) return;
   let sc = app.querySelector('.scroll');
@@ -371,10 +413,11 @@ function render() {
   }
   lastHtml = key; lastView = v; lastInner = inner; lastFoot = foot;
   sc = app.querySelector('.scroll');
-  if (v === 'CHAT' && (full || nearBottom || S.toBottom)) { sc.scrollTop = sc.scrollHeight; S.toBottom = false; }
+  if ((v === 'CHAT' || v === 'MENU') && (full || nearBottom || S.toBottom)) { sc.scrollTop = sc.scrollHeight; S.toBottom = false; }
   else if (full) sc.scrollTop = top;
   const pw = document.getElementById('f_pw'); if (pw) pw.value = S.pw;
   const ci = document.getElementById('f_chat'); if (ci && !ci.value && S.drafts.f_chat) ci.value = S.drafts.f_chat;
+  const ri = document.getElementById('f_rec'); if (ri && !ri.value && S.drafts.f_rec) ri.value = S.drafts.f_rec;
   if (fid && (!document.activeElement || document.activeElement.id !== fid)) { const el = document.getElementById(fid); if (el) { el.focus({ preventScroll: true }); try { if (sel != null) el.setSelectionRange(sel, sel); } catch (_) {} } }
 }
 
@@ -493,6 +536,53 @@ const actions = {
   },
   async ackSwitch() { S.switched = false; render(); },
   async tabHome() { const back = S.homeLocal; S.homeLocal = null; S.local = back || null; S.meMsg = null; render(); },
+  async tabMenu() { if (S.local === 'S04E1' || S.local === 'S04P') S.homeLocal = S.local; S.local = 'MENU'; render(); },
+  async toggleTheme() {
+    const dark = document.documentElement.dataset.theme !== 'dark';
+    if (dark) document.documentElement.dataset.theme = 'dark'; else delete document.documentElement.dataset.theme;
+    localStorage.setItem('theme', dark ? 'dark' : 'light'); render();
+  },
+  async saveBirth() {
+    const d = (S.drafts.f_bdate || '').trim(), t = (S.drafts.f_btime || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d < '1900-01-01' || d > new Date().toISOString().slice(0, 10)) { S.birthMsg = '생년월일을 골라 주세요.'; return render(); }
+    S.loading = '저장하는 중…'; render();
+    const { error } = await db.auth.updateUser({ data: { birth_date: d, birth_time: t || null } });
+    S.loading = null;
+    if (error) { S.birthMsg = '저장하지 못했어요. 다시 눌러 주세요.'; return render(); }
+    me.birthDate = d; me.birthTime = t || null; localStorage.removeItem(recKey()); S.rec = null;
+    S.birthMsg = '저장했어요. "오늘의 메뉴"에서 추천받을 수 있어요.'; render();
+  },
+  async clearBirth() {
+    S.loading = '지우는 중…'; render();
+    const { error } = await db.auth.updateUser({ data: { birth_date: null, birth_time: null } });
+    S.loading = null;
+    if (error) { S.birthMsg = '지우지 못했어요. 다시 눌러 주세요.'; return render(); }
+    me.birthDate = null; me.birthTime = null; S.drafts.f_bdate = ''; S.drafts.f_btime = ''; saveDrafts();
+    localStorage.removeItem(recKey()); S.rec = null; S.birthMsg = '지웠어요.'; render();
+  },
+  async askRec(el, text) {
+    const r = recState(); if (r.loading) return;
+    r.msgs.push({ role: 'user', text: text || '오늘의 메뉴를 추천해 줘.' }); r.loading = true; r.err = null; S.toBottom = true; render();
+    try {
+      const { data } = await db.auth.getSession();
+      const res = await fetch('/api/recommend', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (data.session ? data.session.access_token : '') }, body: JSON.stringify({ messages: r.msgs }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw Object.assign(new Error(j.error || res.status), { code: j.error, detail: j.detail });
+      r.msgs.push({ role: 'model', text: j.text });
+      localStorage.setItem(recKey(), JSON.stringify(r.msgs.slice(-20)));
+    } catch (e) {
+      console.error('[같이 시켜 먹기] 메뉴 추천 실패', e);
+      r.msgs.pop();
+      r.err = e.code === 'no_birth' ? '내 정보에서 생년월일을 먼저 넣어 주세요.' : e.code === 'auth' ? '로그인이 끊겼어요. 다시 로그인해 주세요.'
+        : e.detail === 'RESOURCE_EXHAUSTED' ? '오늘 추천을 너무 많이 받았어요. 잠시 뒤 다시 해 주세요.' : '추천을 받지 못했어요. 잠시 뒤 다시 눌러 주세요.';
+      if (text && S.drafts) { S.drafts.f_rec = text; }
+    }
+    r.loading = false; S.toBottom = true; render();
+  },
+  async sendRec() {
+    const el = document.getElementById('f_rec'); const text = (el ? el.value : '').trim(); if (!text) return;
+    if (el) el.value = ''; S.drafts.f_rec = ''; saveDrafts(); return actions.askRec(null, text);
+  },
   async tabChat() { if (S.local === 'S04E1' || S.local === 'S04P') S.homeLocal = S.local; S.local = 'ROOMS'; S.chatId = null; S.chatErr = false; render(); tick(); },
   async reloadRooms() { S.roomsFail = false; S.rooms = null; render(); tick(); },
   async openChat(el) { if (S.local === 'S04E1' || S.local === 'S04P') S.homeLocal = S.local; S.local = 'CHAT'; S.chatId = el.dataset.id; S.msgs = null; S.joins = []; S.chatErr = false; render(); tick(); },
@@ -507,7 +597,7 @@ const actions = {
     S.toBottom = true; await loadChat(); render();
   },
   async tabLive() { if (S.local === 'S04E1' || S.local === 'S04P') S.homeLocal = S.local; S.local = 'LIST'; render(); tick(); },
-  async toMe() { if (S.local === 'S06') return; if (S.local === 'S04E1' || S.local === 'S04P') S.homeLocal = S.local; S.local = 'S06'; S.meMsg = null; S.drafts.f_newnick = ''; render(); },
+  async toMe() { if (S.local === 'S06') return; if (S.local === 'S04E1' || S.local === 'S04P') S.homeLocal = S.local; S.local = 'S06'; S.meMsg = null; S.birthMsg = null; S.drafts.f_newnick = ''; S.drafts.f_bdate = me.birthDate || ''; S.drafts.f_btime = me.birthTime || ''; render(); },
   async meBack() { return actions.tabHome(); },
   async reloadList() { S.listFail = false; S.openList = null; render(); tick(); },
   async openPost(el) { if (S.postId) return; const p = (S.openList || []).find((x) => x.id === el.dataset.id); if (!p) return; S.local = 'S03'; S.s03 = p; S.errors = {}; render(); },

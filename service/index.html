@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>같이 시켜 먹기</title>
+<script>try { if (localStorage.getItem('theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch (e) {}</script>
 <style>
   /* 공통 톤: S00 로그인 화면과 같은 색·글꼴 (2026-12-10, AI가 정함 — 사용자 확인 전) */
   :root { --ink: #1F1B16; --muted: #6B635A; --line: #E7DFD5; --accent: #F26B3A; --accent-soft: #FFF3EB; --accent-line: #F9D6C1;
@@ -30,7 +31,7 @@
 
   /* 아래 탭 메뉴 */
   .tabbar { flex: none; display: flex; padding: 6px 12px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line);
-    background: rgba(255,255,255,.94); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+    background: var(--bar); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
   @media (min-width: 520px) { .tabbar { padding-bottom: 22px; } }
   .tab { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 0 4px;
     border: none; background: none; font: inherit; font-size: 11px; font-weight: 600; color: #A39A90; cursor: pointer; transition: color .2s; }
@@ -53,7 +54,7 @@
   .room-time { margin-left: auto; font-size: 12px; color: #A39A90; }
   .room-bottom .item-menu { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .room-unread { flex: none; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; line-height: 20px; text-align: center; }
-  .tag { flex: none; padding: 2px 7px; border-radius: 6px; background: #F1EBE4; color: var(--muted); font-size: 11px; font-weight: 600; }
+  .tag { flex: none; padding: 2px 7px; border-radius: 6px; background: var(--chip); color: var(--muted); font-size: 11px; font-weight: 600; }
 
   /* S09 채팅방 */
   .chat-head { position: sticky; top: -10px; z-index: 2; display: flex; align-items: center; gap: 12px; margin: -10px -20px 6px; padding: 12px 20px;
@@ -65,7 +66,7 @@
   .chat-title span { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .msgs { display: flex; flex-direction: column; gap: 4px; padding: 8px 0 4px; }
   .chat-empty { margin: 40px 0; text-align: center; color: var(--muted); font-size: 14px; }
-  .join { align-self: center; margin: 8px 0; padding: 4px 11px; border-radius: 999px; background: #F1EBE4; color: var(--muted); font-size: 12px; }
+  .join { align-self: center; margin: 8px 0; padding: 4px 11px; border-radius: 999px; background: var(--chip); color: var(--muted); font-size: 12px; }
   .msg { display: flex; flex-direction: column; align-items: flex-start; max-width: 78%; margin-top: 4px; }
   .msg.mine { align-self: flex-end; align-items: flex-end; }
   .msg-who { margin: 4px 0 3px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
@@ -98,7 +99,7 @@
 
   /* 머리띠 */
   .top { display: flex; align-items: center; justify-content: space-between; height: 44px; margin-bottom: 14px; }
-  .who { font-size: 13px; font-weight: 600; color: var(--muted); padding: 5px 11px; border-radius: 999px; background: #F1EBE4; }
+  .who { font-size: 13px; font-weight: 600; color: var(--muted); padding: 5px 11px; border-radius: 999px; background: var(--chip); }
   .brand { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; letter-spacing: -0.02em; }
   .brand .auth-mark { transform: scale(.8); transform-origin: left center; margin-right: -6px; }
 
@@ -190,7 +191,7 @@
   .auth-field { margin-bottom: 16px; }
   .auth-field label { display: block; margin: 0 0 7px; font-size: 13px; font-weight: 600; color: #4A433B; }
   .auth-field label small { font-weight: 400; color: var(--muted); }
-  .auth-field input { height: 54px; border: 1.5px solid transparent; background: #F7F2EC; }
+  .auth-field input { height: 54px; border: 1.5px solid transparent; background: var(--field); }
   .auth-field input:focus { background: #fff; border-color: var(--accent); }
   .auth-field.has-err input { background: #fff; border-color: #D64545; }
   .auth-field .err { margin-top: 6px; font-size: 13px; color: var(--danger); }
@@ -216,6 +217,55 @@
   .enter .auth-primary { animation-delay: .46s; } .enter .auth-switch { animation-delay: .52s; }
 
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+  /* S06 내 정보: 구역 · 스위치 */
+  .section-title { margin: 30px 0 10px; font-size: 13px; font-weight: 700; color: var(--muted); letter-spacing: .02em; }
+  .section-title small { margin-left: 4px; padding: 1px 6px; border-radius: 5px; background: var(--chip); font-size: 11px; font-weight: 600; }
+  .ok { margin: 10px 0 0; font-size: 14px; color: #2F8F5B; }
+  .row > button.sub { margin-top: 14px; }
+  .setting { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 16px; border: 1px solid var(--line);
+    border-radius: 16px; background: var(--card); color: var(--ink); font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
+  .switch { position: relative; width: 50px; height: 30px; border-radius: 15px; background: #D9D0C5; transition: background .2s; }
+  .switch i { position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .25s cubic-bezier(.3,1.4,.5,1); }
+  .switch.on { background: var(--accent); } .switch.on i { transform: translateX(20px); }
+
+  /* S10 오늘의 메뉴 */
+  .msg.bot { max-width: 92%; }
+  .msg.bot .bubble { border-color: var(--accent-line); background: var(--accent-soft); line-height: 1.6; }
+  .foot .composer + .tabbar { border-top: none; }
+
+  /* ── 다크 모드 ───────────────────────────────── */
+  :root { --chip: #F1EBE4; --field: #F7F2EC; --bar: rgba(255,255,255,.94); }
+  html[data-theme="dark"] { color-scheme: dark;
+    --ink: #F2ECE5; --muted: #A89E93; --line: #36302A; --accent: #FF7A45; --accent-soft: #2C1D15; --accent-line: #4E2D1D;
+    --bg: #14110E; --card: #1E1A16; --danger: #FF8A80; --danger-soft: #361C1A; --danger-line: #5A2B27;
+    --chip: #2A2520; --field: #25201B; --bar: rgba(30,26,22,.94); }
+  @media (min-width: 520px) { html[data-theme="dark"] body { background: radial-gradient(circle at 18% 18%, #3A2216 0, transparent 40%), radial-gradient(circle at 82% 82%, #2E1C12 0, transparent 44%), #0E0C0A; } }
+  html[data-theme="dark"] #app { box-shadow: 0 0 0 11px #000, 0 0 0 13px #2A2520, 0 40px 90px rgba(0,0,0,.6); }
+  html[data-theme="dark"] .tabbar, html[data-theme="dark"] .composer { background: var(--bar); }
+  html[data-theme="dark"] .chat-head { background: rgba(20,17,14,.94); }
+  html[data-theme="dark"] .who, html[data-theme="dark"] .tag, html[data-theme="dark"] .join { background: var(--chip); }
+  html[data-theme="dark"] .wait { background: var(--chip); }
+  html[data-theme="dark"] .wait::before { border-color: #4A423A; border-top-color: var(--accent); }
+  html[data-theme="dark"] label, html[data-theme="dark"] .auth-field label { color: #CFC5BA; }
+  html[data-theme="dark"] td { border-bottom-color: var(--line); }
+  html[data-theme="dark"] input::placeholder { color: #6E655C; }
+  html[data-theme="dark"] .auth-field input, html[data-theme="dark"] .composer input { background: var(--field); }
+  html[data-theme="dark"] .auth-field input:focus, html[data-theme="dark"] .composer input:focus { background: var(--card); }
+  html[data-theme="dark"] button.main, html[data-theme="dark"] .auth-primary { background: var(--accent); color: #fff; }
+  html[data-theme="dark"] button.main:hover, html[data-theme="dark"] .auth-primary:hover { background: #FF8D5E; }
+  html[data-theme="dark"] button.sub:hover { border-color: #4A423A; }
+  html[data-theme="dark"] .msg.mine .bubble { background: var(--accent); }
+  html[data-theme="dark"] .box.error { color: #F4B8B2; }
+  html[data-theme="dark"] .auth-alert, html[data-theme="dark"] .chat-err { color: #F4B8B2; }
+  html[data-theme="dark"] .badge { box-shadow: 0 0 0 2px var(--card); }
+  html[data-theme="dark"] .auth-sheet { box-shadow: 0 -10px 30px rgba(0,0,0,.4); }
+  html[data-theme="dark"] .auth-sheet::before { background: var(--line); }
+  html[data-theme="dark"] .brand .auth-mark i:last-child { mix-blend-mode: normal; opacity: .8; }
+  html[data-theme="dark"] .switch { background: #4A423A; }
+  html[data-theme="dark"] .switch.on { background: var(--accent); }
+  html[data-theme="dark"] .ok { color: #6FD39B; }
+  html[data-theme="dark"] select { background-image: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2712%27 height=%278%27 viewBox=%270 0 12 8%27%3E%3Cpath d=%27M1 1.5l5 5 5-5%27 fill=%27none%27 stroke=%27%23A89E93%27 stroke-width=%271.6%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E"); }
 </style>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 </head>
