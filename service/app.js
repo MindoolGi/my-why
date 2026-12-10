@@ -14,17 +14,20 @@ const db = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY)
 const PLACES = ['학교 공터', 'A동 1층 앞', 'B동 1층 앞', '정문 앞'];
 const POLL_MS = 3000;
 
-// ── 나 (가입 없음: 브라우저마다 임시 ID와 별명) ─────────────────────
-let me = JSON.parse(localStorage.getItem('me') || 'null');
-if (!me) {
-  const id = (crypto.randomUUID && crypto.randomUUID()) || String(Date.now()) + Math.random();
-  me = { id, name: '자취생 ' + (1000 + Math.floor(Math.random() * 9000)) };
-  localStorage.setItem('me', JSON.stringify(me));
+// ── 나 (Supabase Auth 가입·로그인 — 이메일을 확인하지 않는다, PRD 3절) ──
+let me = null;
+function setMe(user) {
+  me = user ? { id: user.id, email: user.email, name: (user.user_metadata && user.user_metadata.nickname) || String(user.email).split('@')[0] } : null;
+  S.postId = me ? localStorage.getItem('postId:' + me.id) : null;
+  S.post = null; S.replies = null; S.local = null; S.errors = {}; S.flash = null; S.loading = null;
 }
 
 // ── 상태 ──────────────────────────────────────────────────────────
 const S = {
-  postId: localStorage.getItem('postId'),
+  postId: null,
+  signup: false,       // S00: 가입하기 모드
+  pw: '',              // 비밀번호는 저장하지 않는다
+  meMsg: null,
   post: null,
   replies: null,        // S02: null = 아직 불러오지 못함
   repliesFail: false,
@@ -46,7 +49,7 @@ const josa = (word, a, b) => { const c = String(word).trim().slice(-1).charCodeA
 const atToday = (hhmm) => { const [h, m] = String(hhmm).split(':').map(Number); const d = new Date(); d.setHours(h, m, 0, 0); return d; };
 const isPast = (hhmm, plusMin = 0) => Date.now() > atToday(hhmm).getTime() + plusMin * 60000;
 const saveDrafts = () => localStorage.setItem('drafts', JSON.stringify(S.drafts));
-const setPostId = (id) => { S.postId = id; S.post = null; S.replies = null; if (id) localStorage.setItem('postId', id); else localStorage.removeItem('postId'); };
+const setPostId = (id) => { S.postId = id; S.post = null; S.replies = null; const k = 'postId:' + me.id; if (id) localStorage.setItem(k, id); else localStorage.removeItem(k); };
 
 function shares(p) {
   const tip = p.tip || 0;
@@ -58,6 +61,8 @@ const noticeText = (p) => `${esc(p.a_name)}님이 ${esc(p.store)} ${esc(p.a_menu
 
 // ── 어느 화면인가 ─────────────────────────────────────────────────
 function view() {
+  if (!me) return 'S00';
+  if (S.local === 'S06') return 'S06';
   if (S.local === 'S03') return 'S03';
   const p = S.post;
   if (!S.postId) return 'S01';
@@ -84,6 +89,30 @@ function view() {
 const field = (id, label, type = 'text', extra = '') =>
   `<label for="${id}">${label}</label><input id="${id}" type="${type}" value="${esc(S.drafts[id] || '')}" ${extra}>` +
   (S.errors[id] ? `<div class="err">${esc(S.errors[id])}</div>` : '');
+
+function S00() {
+  const su = S.signup; const e = S.errors;
+  return `<h1>${su ? '가입하기' : '로그인'}</h1>
+  <p class="guide">같은 가게에서 같이 시킬 근처 자취생을 찾으려면 먼저 들어와 주세요.</p>
+  ${field('f_email', '이메일', 'email', 'autocomplete="email"')}
+  <label for="f_pw">비밀번호${su ? ' (6자 이상)' : ''}</label><input id="f_pw" type="password" autocomplete="${su ? 'new-password' : 'current-password'}">
+  ${e.f_pw ? `<div class="err">${esc(e.f_pw)}</div>` : ''}
+  ${su ? field('f_nick', '별명 (같이 시킬 사람에게 보여요)') : ''}
+  ${e.auth ? `<div class="err">${esc(e.auth)}</div>` : ''}
+  ${S.loading ? `<p class="wait">${S.loading}</p>` : `<button class="main" data-act="${su ? 'signup' : 'login'}">${su ? '가입하기' : '로그인'}</button>`}
+  <button class="sub" data-act="toggleSignup">${su ? '이미 가입했어요 — 로그인' : '처음이에요 — 가입하기'}</button>`;
+}
+
+function S06() {
+  return `<h1>내 정보</h1>
+  <table><tr><td>이메일</td><td>${esc(me.email)}</td></tr><tr><td>지금 별명</td><td>${esc(me.name)}</td></tr></table>
+  ${field('f_newnick', '새 별명')}
+  <p class="hint">별명은 같이 시킬 사람에게 보여요. 이미 올린 글의 이름은 바뀌지 않아요.</p>
+  ${S.meMsg ? `<p>${esc(S.meMsg)}</p>` : ''}
+  ${S.loading ? `<p class="wait">${S.loading}</p>` : `<button class="main" data-act="saveNick">별명 바꾸기</button>`}
+  <button class="sub" data-act="meBack">돌아가기</button>
+  <button class="sub" data-act="logout">로그아웃</button>`;
+}
 
 function S01() {
   const d = S.drafts;
@@ -222,11 +251,13 @@ function S05P() {
   return `<h1>같이 시켜 먹기 끝</h1>${body}<button class="main" data-act="home">처음으로</button>`;
 }
 
-const SCREENS = { S01, S02, S03, S03E1, S04, S04E1, S04E2, S04P, S05, S05P, B_WAIT, LOADING: () => `<p class="wait">불러오는 중…</p>` };
+const SCREENS = { S00, S06, S01, S02, S03, S03E1, S04, S04E1, S04E2, S04P, S05, S05P, B_WAIT, LOADING: () => `<p class="wait">불러오는 중…</p>` };
 
 let lastHtml = '';
 function render() {
-  const html = `<div class="me">나: ${esc(me.name)}</div>` + SCREENS[view()]();
+  const v = view();
+  const head = me && v !== 'S06' ? `<div class="me">${esc(me.name)} · <a href="#" data-act="toMe">내 정보</a></div>` : '';
+  const html = head + SCREENS[v]();
   if (html === lastHtml) return;
   const a = document.activeElement; const fid = a && a.id; let sel = null;
   try { sel = a && a.selectionStart; } catch (_) {}
@@ -258,6 +289,7 @@ async function findOpenPost() {
 }
 
 async function tick() {
+  if (!me) return render();
   try {
     if (S.postId) await loadPost();
     else if (S.local === 'S03' && S.s03) {
@@ -265,7 +297,7 @@ async function tick() {
       if (data && data.status !== 'open') { S.post = data; S.local = null; S.postId = null; /* 이미 짝이 됨 */ S._taken = data; }
     } else if (!S.local) S.banner = await findOpenPost() || null;
   } catch (_) {}
-  if (S._taken) { app.innerHTML = `<div class="me">나: ${esc(me.name)}</div><h1>같이 시키자는 요청</h1><div class="box error"><p>${esc(S._taken.a_name)}님은 이미 다른 사람과 같이 시키기로 했어요.</p></div><button class="main" data-act="leaveToS01">먹고 싶은 것 올리기</button>`; lastHtml = ''; return; }
+  if (S._taken) { app.innerHTML = `<div class="me">${esc(me.name)}</div><h1>같이 시키자는 요청</h1><div class="box error"><p>${esc(S._taken.a_name)}님은 이미 다른 사람과 같이 시키기로 했어요.</p></div><button class="main" data-act="leaveToS01">먹고 싶은 것 올리기</button>`; lastHtml = ''; return; }
   render();
 }
 
@@ -280,6 +312,40 @@ async function update(fields, extra) {
 
 // ── 버튼 ─────────────────────────────────────────────────────────
 const actions = {
+  async toggleSignup() { S.signup = !S.signup; S.errors = {}; render(); },
+  async login() {
+    const email = (S.drafts.f_email || '').trim();
+    S.errors = {}; S.loading = '들어가는 중…'; render();
+    const { data, error } = await db.auth.signInWithPassword({ email, password: S.pw });
+    S.loading = null;
+    if (error) { S.errors = { auth: /confirm/i.test(error.message) ? '가입 확인 메일의 링크를 먼저 눌러 주세요.' : '이메일이나 비밀번호가 맞지 않아요.' }; return render(); }
+    S.pw = ''; setMe(data.user); render(); tick();
+  },
+  async signup() {
+    const email = (S.drafts.f_email || '').trim(); const nick = (S.drafts.f_nick || '').trim(); const e = {};
+    if (!email) e.f_email = '이메일을 적어 주세요.';
+    if (S.pw.length < 6) e.f_pw = '비밀번호는 6자 이상으로 적어 주세요.';
+    if (!nick) e.f_nick = '다른 사람에게 보일 별명을 적어 주세요.';
+    S.errors = e; if (Object.keys(e).length) return render();
+    S.loading = '가입하는 중…'; render();
+    const { data, error } = await db.auth.signUp({ email, password: S.pw, options: { data: { nickname: nick } } });
+    S.loading = null;
+    if (error) { S.errors = { auth: /already|registered|exists/i.test(error.message) ? '이미 가입한 이메일이에요. 로그인해 주세요.' : /email/i.test(error.message) ? '이메일 주소를 다시 확인해 주세요.' : '가입하지 못했어요. 잠시 뒤 다시 눌러 주세요.' }; return render(); }
+    if (!data.session) { S.signup = false; S.errors = { auth: '가입 확인 메일을 보냈어요. 메일의 링크를 누른 뒤 로그인해 주세요.' }; return render(); }
+    S.pw = ''; setMe(data.user); render(); tick();
+  },
+  async toMe() { S.prevLocal = S.local; S.local = 'S06'; S.meMsg = null; S.drafts.f_newnick = ''; render(); },
+  async meBack() { S.local = S.prevLocal || null; S.meMsg = null; lastHtml = ''; render(); },
+  async saveNick() {
+    const nick = (S.drafts.f_newnick || '').trim();
+    if (!nick) { S.meMsg = '새 별명을 적어 주세요.'; return render(); }
+    S.loading = '바꾸는 중…'; render();
+    const { data, error } = await db.auth.updateUser({ data: { nickname: nick } });
+    S.loading = null;
+    if (error) { S.meMsg = '별명을 바꾸지 못했어요. 다시 눌러 주세요.'; return render(); }
+    me.name = nick; S.drafts.f_newnick = ''; S.meMsg = '바꿨어요.'; render();
+  },
+  async logout() { await db.auth.signOut(); S.drafts = {}; saveDrafts(); setMe(null); render(); },
   async post() {
     const d = S.drafts; const e = {};
     if (!d.f_store) e.f_store = '가게를 적어 주세요.';
@@ -352,6 +418,7 @@ const actions = {
 
 app.addEventListener('click', async (ev) => {
   const el = ev.target.closest('[data-act]'); if (!el || el.disabled) return;
+  ev.preventDefault();
   try { await actions[el.dataset.act](el); }
   catch (_) { alert('잠시 연결이 안 됐어요. 다시 눌러 주세요.'); }
 });
@@ -359,6 +426,7 @@ app.addEventListener('click', async (ev) => {
 let clothTimer;
 function onInput(ev) {
   const el = ev.target; if (!el.id || !el.id.startsWith('f_')) return;
+  if (el.id === 'f_pw') { S.pw = el.value; return; }
   S.drafts[el.id] = el.value; saveDrafts();
   if (S.errors[el.id]) { delete S.errors[el.id]; }
   if (el.id === 'f_confirm') { const b = app.querySelector('[data-act="ordered"]'); if (b) b.disabled = !el.value.trim(); }
@@ -371,6 +439,9 @@ function onInput(ev) {
 app.addEventListener('input', onInput);
 app.addEventListener('change', onInput);
 
-render();
-tick();
-setInterval(tick, POLL_MS);
+(async () => {
+  const { data } = await db.auth.getSession();
+  setMe(data.session ? data.session.user : null);
+  render(); tick();
+  setInterval(tick, POLL_MS);
+})();
