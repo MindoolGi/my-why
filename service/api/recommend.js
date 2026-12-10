@@ -13,14 +13,17 @@ const SUPABASE_KEY = process.env.SUPABASE_ANON_KEY || 'sb_publishable_oh_3wYQT6h
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
 let pickedModel = null; // 한 번 찾은 모델 이름을 기억한다
 
-async function listFlashModels(key) {
+// 일반 대화용 flash 모델만 고른다. Omni·Deep Research 같은 특수 모델은 generateContent로 못 부른다(Interactions API 전용).
+const CHAT_MODEL = /^gemini-(\d+(\.\d+)?-)?flash(-lite)?(-latest|-preview(-[0-9-]+)?|-\d{3})?$/;
+async function listChatModels(key) {
   const r = await fetch(`${GEMINI}/models?pageSize=200`, { headers: { 'x-goog-api-key': key } });
   if (!r.ok) return [];
   const j = await r.json();
-  return (j.models || [])
-    .filter((m) => /flash/.test(m.name) && !/(image|tts|audio|live|embedding|thinking-exp)/.test(m.name) && (m.supportedGenerationMethods || []).includes('generateContent'))
-    .map((m) => m.name.replace(/^models\//, ''))
-    .sort().reverse();
+  const names = (j.models || []).filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
+    .map((m) => m.name.replace(/^models\//, '')).filter((n) => CHAT_MODEL.test(n) && !/lite/.test(n));
+  const ver = (n) => parseFloat((/gemini-(\d+(\.\d+)?)/.exec(n) || [0, 0])[1]);
+  // 안정판(이름에 preview 없음)을 먼저, 그다음 버전이 높은 순
+  return names.sort((x, y) => (/preview/.test(x) - /preview/.test(y)) || (ver(y) - ver(x)));
 }
 
 async function generate(key, model, body) {
@@ -33,7 +36,7 @@ async function generate(key, model, body) {
 
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return res.status(405).json({ error: 'method' });
-  const key = process.env.GEMINI_API_KEY;
+  const key = String(process.env.GEMINI_API_KEY || '').trim().replace(/^["']|["']$/g, '');
   if (!key) return res.status(500).json({ error: 'no_key' });
 
   // 1) 로그인 확인
@@ -83,21 +86,25 @@ module.exports = async (req, res) => {
     generationConfig: { temperature: 0.8, maxOutputTokens: 2048 },
   };
 
-  // 4) Gemini 부르기 — 모델 이름이 없어졌으면(404) 지금 쓸 수 있는 flash 모델을 찾아 다시
-  let models = [pickedModel, process.env.GEMINI_MODEL, 'gemini-2.5-flash'].filter(Boolean);
-  let out = null, lastErr = null;
-  for (let i = 0; i < models.length && !out; i++) {
-    const { status, j } = await generate(key, models[i], req2);
+  // 4) Gemini 부르기 — 후보를 차례로 시도. 다 실패하면 지금 쓸 수 있는 일반 대화용 모델을 찾아 다시
+  const tried = new Set(); const errs = [];
+  let models = [pickedModel, process.env.GEMINI_MODEL, 'gemini-flash-latest', 'gemini-2.5-flash'].filter(Boolean);
+  let out = null, listed = false;
+  for (let i = 0; i < models.length && !out && i < 8; i++) {
+    const m = models[i]; if (tried.has(m)) continue; tried.add(m);
+    const { status, j } = await generate(key, m, req2);
     if (status === 200) {
       const text = ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).map((p) => p.text || '').join('').trim();
-      if (text) { out = text; pickedModel = models[i]; break; }
-      lastErr = 'empty';
+      if (text) { out = text; pickedModel = m; break; }
+      errs.push(m + ': empty');
     } else {
-      lastErr = (j.error && j.error.status) || status;
-      if (status === 404 && i === models.length - 1) models = models.concat((await listFlashModels(key)).filter((m) => !models.includes(m)).slice(0, 3));
-      if (status === 429) break;
+      const msg = ((j.error && j.error.status) || status) + (j.error && j.error.message ? ': ' + String(j.error.message).slice(0, 160) : '');
+      errs.push(m + ' → ' + msg); console.error('[recommend] gemini', m, msg);
+      if (status === 401 || status === 403 || status === 429) break; // 키 문제·사용량 초과는 다른 모델로도 안 된다
     }
+    if (!out && i === models.length - 1 && !listed) { listed = true; models = models.concat((await listChatModels(key)).filter((x) => !tried.has(x)).slice(0, 4)); }
   }
-  if (!out) return res.status(502).json({ error: 'gemini', detail: String(lastErr) });
+  const lastErr = errs.join(' | ');
+  if (!out) return res.status(502).json({ error: 'gemini', detail: String(lastErr).replace(/AIza[0-9A-Za-z_-]+/g, '[key]') });
   return res.status(200).json({ text: out, saju: { 일진: saju.today.일진, 일간: saju.dayMaster, 부족: saju.weak }, model: pickedModel });
 };
