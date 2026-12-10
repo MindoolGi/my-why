@@ -92,15 +92,24 @@ const field = (id, label, type = 'text', extra = '') =>
 
 function S00() {
   const su = S.signup; const e = S.errors;
-  return `<h1>${su ? '가입하기' : '로그인'}</h1>
-  <p class="guide">같은 가게에서 같이 시킬 근처 자취생을 찾으려면 먼저 들어와 주세요.</p>
-  ${field('f_email', '이메일', 'email', 'autocomplete="email"')}
-  <label for="f_pw">비밀번호${su ? ' (6자 이상)' : ''}</label><input id="f_pw" type="password" autocomplete="${su ? 'new-password' : 'current-password'}">
-  ${e.f_pw ? `<div class="err">${esc(e.f_pw)}</div>` : ''}
-  ${su ? field('f_nick', '별명 (같이 시킬 사람에게 보여요)') : ''}
-  ${e.auth ? `<div class="err">${esc(e.auth)}</div>` : ''}
-  ${S.loading ? `<p class="wait">${S.loading}</p>` : `<button class="main" data-act="${su ? 'signup' : 'login'}">${su ? '가입하기' : '로그인'}</button>`}
-  <button class="sub" data-act="toggleSignup">${su ? '이미 가입했어요 — 로그인' : '처음이에요 — 가입하기'}</button>`;
+  const af = (id, label, type, extra, keepValue = true) => `
+    <div class="auth-field${e[id] ? ' has-err' : ''}"><label for="${id}">${label}</label>
+    <input id="${id}" type="${type}" ${keepValue ? `value="${esc(S.drafts[id] || '')}"` : ''} ${extra}>
+    ${e[id] ? `<div class="err">${esc(e[id])}</div>` : ''}</div>`;
+  const label = su ? '가입하기' : '로그인';
+  return `<div class="auth">
+    <div class="auth-brand"><span class="auth-mark"><i></i><i></i></span><span class="auth-name">같이 시켜 먹기</span></div>
+    <h1>${label}</h1>
+    <p class="auth-lead">같은 가게에서 같이 시킬 근처 자취생을 찾으려면 먼저 들어와 주세요.</p>
+    <form data-act="${su ? 'signup' : 'login'}" novalidate>
+      ${af('f_email', '이메일', 'email', 'autocomplete="email" inputmode="email" placeholder="you@example.com"')}
+      ${af('f_pw', `비밀번호${su ? ' <small>6자 이상</small>' : ''}`, 'password', `autocomplete="${su ? 'new-password' : 'current-password'}"`, false)}
+      ${su ? af('f_nick', '별명 <small>같이 시킬 사람에게 보여요</small>', 'text', 'autocomplete="nickname" placeholder="예: 떡볶이러버"') : ''}
+      ${e.auth ? `<div class="auth-alert">${esc(e.auth)}</div>` : ''}
+      <button class="auth-primary" type="submit" ${S.loading ? 'disabled' : ''}>${S.loading ? esc(S.loading) : label}</button>
+    </form>
+    <button class="auth-switch" type="button" data-act="toggleSignup">${su ? '이미 가입했어요 — <b>로그인</b>' : '처음이에요 — <b>가입하기</b>'}</button>
+  </div>`;
 }
 
 function S06() {
@@ -159,7 +168,7 @@ function S03() {
     <table><tr><td>가게</td><td>${esc(p.store)}</td></tr><tr><td>최소주문금액</td><td>${won(p.min_order)}</td></tr>
     <tr><td>${esc(p.a_name)}님 메뉴</td><td>${esc(p.a_menu)} ${won(p.a_price)}</td></tr>
     <tr><td>먹을 시간</td><td>${esc(p.eat_time)}</td></tr><tr><td>만날 곳</td><td>${esc(p.place)}</td></tr></table>
-    <label>같은 가게에서 내 메뉴와 가격</label>
+    <label class="section">같은 가게에서 내 메뉴와 가격</label>
     <div class="row"><div>${field('f_bmenu', '내 메뉴')}</div><div>${field('f_bprice', '가격', 'text', 'inputmode="numeric"')}</div></div>
     ${S.errors.b ? `<div class="err">내 메뉴와 가격을 적어 주세요.</div>` : ''}
     ${S.loading ? `<p class="wait">${S.loading}</p>` : `<button class="main" data-act="reply">이 가게에서 같이 시키기</button>`}`;
@@ -253,15 +262,21 @@ function S05P() {
 
 const SCREENS = { S00, S06, S01, S02, S03, S03E1, S04, S04E1, S04E2, S04P, S05, S05P, B_WAIT, LOADING: () => `<p class="wait">불러오는 중…</p>` };
 
+// 머리띠: 서비스 이름 + 내 정보(S06으로 가는 길)
+const topBar = (withMe) => `<header class="top"><span class="brand"><span class="auth-mark"><i></i><i></i></span>같이 시켜 먹기</span>` +
+  (withMe ? `<a href="#" class="me-link" data-act="toMe" aria-label="내 정보"><span class="avatar">${esc(Array.from(me.name)[0] || '?')}</span>내 정보</a>` : '') + `</header>`;
+
 let lastHtml = '';
 function render() {
   const v = view();
-  const head = me && v !== 'S06' ? `<div class="me">${esc(me.name)} · <a href="#" data-act="toMe">내 정보</a></div>` : '';
+  const head = me ? topBar(v !== 'S06') : '';
   const html = head + SCREENS[v]();
   if (html === lastHtml) return;
   const a = document.activeElement; const fid = a && a.id; let sel = null;
   try { sel = a && a.selectionStart; } catch (_) {}
+  document.body.classList.toggle('auth-mode', v === 'S00');
   app.innerHTML = html; lastHtml = html;
+  const pw = document.getElementById('f_pw'); if (pw) pw.value = S.pw;
   if (fid) { const el = document.getElementById(fid); if (el) { el.focus(); try { if (sel != null) el.setSelectionRange(sel, sel); } catch (_) {} } }
 }
 
@@ -297,7 +312,7 @@ async function tick() {
       if (data && data.status !== 'open') { S.post = data; S.local = null; S.postId = null; /* 이미 짝이 됨 */ S._taken = data; }
     } else if (!S.local) S.banner = await findOpenPost() || null;
   } catch (_) {}
-  if (S._taken) { app.innerHTML = `<div class="me">${esc(me.name)}</div><h1>같이 시키자는 요청</h1><div class="box error"><p>${esc(S._taken.a_name)}님은 이미 다른 사람과 같이 시키기로 했어요.</p></div><button class="main" data-act="leaveToS01">먹고 싶은 것 올리기</button>`; lastHtml = ''; return; }
+  if (S._taken) { app.innerHTML = `${topBar(true)}<h1>같이 시키자는 요청</h1><div class="box error"><p>${esc(S._taken.a_name)}님은 이미 다른 사람과 같이 시키기로 했어요.</p></div><button class="main" data-act="leaveToS01">먹고 싶은 것 올리기</button>`; lastHtml = ''; return; }
   render();
 }
 
@@ -417,7 +432,7 @@ const actions = {
 };
 
 app.addEventListener('click', async (ev) => {
-  const el = ev.target.closest('[data-act]'); if (!el || el.disabled) return;
+  const el = ev.target.closest('[data-act]'); if (!el || el.disabled || el.tagName === 'FORM') return;
   ev.preventDefault();
   try { await actions[el.dataset.act](el); }
   catch (_) { alert('잠시 연결이 안 됐어요. 다시 눌러 주세요.'); }
@@ -436,6 +451,10 @@ function onInput(ev) {
     clothTimer = setTimeout(() => update(isA ? { a_cloth: el.value } : { b_cloth: el.value }).catch(() => {}), 700);
   }
 }
+app.addEventListener('submit', async (ev) => {
+  ev.preventDefault(); const f = ev.target; if (!f.dataset.act || S.loading) return;
+  try { await actions[f.dataset.act](f); } catch (_) { alert('잠시 연결이 안 됐어요. 다시 눌러 주세요.'); }
+});
 app.addEventListener('input', onInput);
 app.addEventListener('change', onInput);
 
