@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>같이 시켜 먹기</title>
+<style>
+  /* 색·글꼴은 정하지 않았다(화면.md). 회색 상자와 글자만. */
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: #eee; color: #222; }
+  #app { max-width: 420px; margin: 0 auto; min-height: 100vh; background: #fff; padding: 20px 16px 40px; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  p { line-height: 1.5; margin: 8px 0; }
+  .guide { background: #f2f2f2; padding: 10px 12px; border-radius: 6px; }
+  .notice { display: block; width: 100%; text-align: left; background: #ddd; border: 1px solid #999; padding: 10px 12px; margin-bottom: 12px; border-radius: 6px; font-size: 15px; cursor: pointer; }
+  label { display: block; margin-top: 12px; font-size: 14px; color: #444; }
+  input, select { width: 100%; padding: 10px; font-size: 16px; border: 1px solid #aaa; border-radius: 6px; margin-top: 4px; background: #fff; }
+  .row { display: flex; gap: 8px; } .row > * { flex: 1; }
+  .hint { font-size: 13px; color: #666; }
+  .err { color: #a00; font-size: 14px; margin-top: 4px; }
+  .box { border: 1px solid #bbb; border-radius: 6px; padding: 12px; margin: 12px 0; }
+  .box.error { border-color: #a00; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  td { padding: 6px 0; border-bottom: 1px solid #eee; } td:last-child { text-align: right; }
+  button.main, button.sub { display: block; width: 100%; padding: 14px; font-size: 16px; border-radius: 6px; margin-top: 14px; cursor: pointer; }
+  button.main { background: #333; color: #fff; border: none; }
+  button.main:disabled { background: #bbb; cursor: not-allowed; }
+  button.sub { background: #fff; color: #333; border: 1px solid #888; }
+  .wait { color: #555; font-style: italic; }
+  .me { font-size: 12px; color: #888; text-align: right; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<div id="app">불러오는 중…</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

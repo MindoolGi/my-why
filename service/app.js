@@ -1,0 +1,376 @@
+// 같이 시켜 먹기 — 화면.md v2 화면표(S01~S05-P)와 문구표대로 만든다.
+// 화면표에 없는 기능(가입·결제·송금·연락하기)은 넣지 않는다.
+'use strict';
+
+const app = document.getElementById('app');
+const cfg = window.APP_CONFIG || {};
+if (!cfg.SUPABASE_URL || !cfg.SUPABASE_ANON_KEY) {
+  app.innerHTML = '<p>config.js에 Supabase 주소와 키를 넣어야 합니다.</p>';
+  throw new Error('config missing');
+}
+const db = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+
+// 만날 곳: 가상 장소 (PRD 3절 — 이번 학기는 가상 데이터)
+const PLACES = ['학교 공터', 'A동 1층 앞', 'B동 1층 앞', '정문 앞'];
+const POLL_MS = 3000;
+
+// ── 나 (가입 없음: 브라우저마다 임시 ID와 별명) ─────────────────────
+let me = JSON.parse(localStorage.getItem('me') || 'null');
+if (!me) {
+  const id = (crypto.randomUUID && crypto.randomUUID()) || String(Date.now()) + Math.random();
+  me = { id, name: '자취생 ' + (1000 + Math.floor(Math.random() * 9000)) };
+  localStorage.setItem('me', JSON.stringify(me));
+}
+
+// ── 상태 ──────────────────────────────────────────────────────────
+const S = {
+  postId: localStorage.getItem('postId'),
+  post: null,
+  replies: null,        // S02: null = 아직 불러오지 못함
+  repliesFail: false,
+  local: null,          // 'S03' | 'S04E1' | 'S04P' — 서버 상태와 무관하게 잠깐 보이는 화면
+  pick: null,           // S04 에러 ①을 띄운 응답
+  s03: null,            // S03에서 보는 글 (undefined = 불러오는 중, null = 없음)
+  banner: null,         // S01 위 알림
+  drafts: JSON.parse(localStorage.getItem('drafts') || '{}'),
+  errors: {},
+  flash: null,
+  loading: null,
+};
+
+// ── 도구 ──────────────────────────────────────────────────────────
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const won = (n) => Number(n || 0).toLocaleString('ko-KR') + '원';
+const num = (v) => { const n = parseInt(String(v ?? '').replace(/[^0-9]/g, ''), 10); return Number.isFinite(n) ? n : null; };
+const josa = (word, a, b) => { const c = String(word).trim().slice(-1).charCodeAt(0); if (c < 0xac00 || c > 0xd7a3) return b; return (c - 0xac00) % 28 ? a : b; };
+const atToday = (hhmm) => { const [h, m] = String(hhmm).split(':').map(Number); const d = new Date(); d.setHours(h, m, 0, 0); return d; };
+const isPast = (hhmm, plusMin = 0) => Date.now() > atToday(hhmm).getTime() + plusMin * 60000;
+const saveDrafts = () => localStorage.setItem('drafts', JSON.stringify(S.drafts));
+const setPostId = (id) => { S.postId = id; S.post = null; S.replies = null; if (id) localStorage.setItem('postId', id); else localStorage.removeItem('postId'); };
+
+function shares(p) {
+  const tip = p.tip || 0;
+  const aShare = p.a_price + Math.floor(tip / 2);
+  const bShare = (p.b_price || 0) + Math.ceil(tip / 2);
+  return { tip, aShare, bShare, sum: p.a_price + (p.b_price || 0) };
+}
+const noticeText = (p) => `${esc(p.a_name)}님이 ${esc(p.store)} ${esc(p.a_menu)}${josa(p.a_menu, '을', '를')} 먹길 원합니다. 셰어 하실 분?`;
+
+// ── 어느 화면인가 ─────────────────────────────────────────────────
+function view() {
+  if (S.local === 'S03') return 'S03';
+  const p = S.post;
+  if (!S.postId) return 'S01';
+  if (!p) return 'LOADING';
+  const isA = p.a_id === me.id;
+  if (isA) {
+    if (p.status === 'open') return S.local === 'S04E1' ? 'S04E1' : 'S02';
+    if (p.status === 'matched') return S.local === 'S04P' ? 'S04P' : 'S04';
+    if (p.status === 'ordered') return 'S05';
+    if (p.status === 'done' || p.status === 'missed') return 'S05P';
+    if (p.status === 'cancelled') return 'S04E2';
+  } else {
+    if (p.status === 'open') return 'B_WAIT';
+    if (p.b_id !== me.id) return p.status === 'cancelled' ? 'S04E2' : 'S03E1';
+    if (p.status === 'matched') return 'S04';
+    if (p.status === 'ordered') return 'S05';
+    if (p.status === 'done' || p.status === 'missed') return 'S05P';
+    if (p.status === 'cancelled') return 'S04E2';
+  }
+  return 'S01';
+}
+
+// ── 화면 그리기 ───────────────────────────────────────────────────
+const field = (id, label, type = 'text', extra = '') =>
+  `<label for="${id}">${label}</label><input id="${id}" type="${type}" value="${esc(S.drafts[id] || '')}" ${extra}>` +
+  (S.errors[id] ? `<div class="err">${esc(S.errors[id])}</div>` : '');
+
+function S01() {
+  const d = S.drafts;
+  const empty = !['f_store', 'f_min', 'f_menu', 'f_price', 'f_tip', 'f_time', 'f_place'].some((k) => d[k]);
+  return `
+  <h1>먹고 싶은 것 올리기</h1>
+  ${S.banner ? `<button class="notice" data-act="openNotice">${noticeText(S.banner)}</button>` : ''}
+  ${empty ? `<p class="guide">혼자 시키기엔 최소주문금액이 높을 때, 같은 가게에서 같이 시킬 근처 자취생을 찾아 드려요. 가게와 금액은 배달앱에서 보고 적어 주세요.</p>` : ''}
+  ${field('f_store', '가게')}
+  ${field('f_min', '가게 최소주문금액', 'text', 'inputmode="numeric" placeholder="예: 14000"')}
+  <div class="row"><div>${field('f_menu', '내 메뉴')}</div><div>${field('f_price', '가격', 'text', 'inputmode="numeric" placeholder="예: 6000"')}</div></div>
+  ${field('f_tip', '배달팁 (배달앱에 보이는 금액, 둘이 나눠요)', 'text', 'inputmode="numeric" placeholder="예: 3000"')}
+  ${field('f_time', '먹을 시간', 'time')}
+  <label for="f_place">만날 곳 <span class="hint">(여기서 배달을 받아요)</span></label>
+  <select id="f_place"><option value="">골라 주세요</option>${PLACES.map((pl) => `<option ${d.f_place === pl ? 'selected' : ''}>${pl}</option>`).join('')}</select>
+  ${S.errors.f_place ? `<div class="err">${esc(S.errors.f_place)}</div>` : ''}
+  ${S.flash === 'S01E2' ? `<div class="box error"><p>알림을 보내지 못했어요. 적은 내용은 그대로 있어요.</p><button class="sub" data-act="post">다시 보내기</button></div>` : ''}
+  ${S.loading ? `<p class="wait">${S.loading}</p>` : `<button class="main" data-act="post">근처에 같이 시킬 사람 찾기</button>`}`;
+}
+
+function S02() {
+  const p = S.post;
+  let body;
+  if (S.repliesFail) body = `<div class="box error"><p>같이 시키겠다는 사람을 보여 드리지 못했어요.</p><button class="sub" data-act="reload">다시 보기</button></div>`;
+  else if (S.replies === null) body = `<p class="wait">같이 시키겠다는 사람이 있는지 보는 중…</p>`;
+  else if (S.replies.length) body = S.replies.map((r) => {
+    const sum = p.a_price + r.b_price; const gap = p.min_order - sum;
+    return `<div class="box"><p><b>${esc(r.b_name)}</b> · ${esc(r.b_menu)} ${won(r.b_price)}</p>
+      <p>${gap <= 0 ? `둘이 합쳐 ${won(sum)} · 최소주문금액 ${won(p.min_order)}을 넘어요.` : `둘이 합쳐 ${won(sum)} · 최소주문금액 ${won(p.min_order)}까지 ${won(gap)}이 모자라요.`}</p>
+      <button class="main" data-act="pick" data-id="${r.id}">${esc(r.b_name)}님과 같이 시키기</button></div>`;
+  }).join('');
+  else if (isPast(p.eat_time)) body = `<div class="box error"><p>${esc(p.eat_time)}까지 같이 시킬 사람이 없었어요. 적은 내용으로 다시 올릴 수 있어요.</p><button class="main" data-act="stopSearch">다시 올리기</button></div>`;
+  else body = `<p>아직 같이 시키겠다는 사람이 없어요. ${esc(p.eat_time)} 전까지 계속 찾아요.</p><button class="sub" data-act="stopSearch">그만 찾기</button>`;
+  return `<h1>같이 시킬 사람 기다리기</h1>
+    <p class="guide">${esc(p.store)} · ${esc(p.a_menu)} ${won(p.a_price)} · ${esc(p.eat_time)} · ${esc(p.place)}</p>${body}`;
+}
+
+function S03() {
+  if (S.s03 === undefined) return `<h1>같이 시키자는 요청</h1><p class="wait">요청을 불러오는 중…</p>`;
+  if (!S.s03) return `<h1>같이 시키자는 요청</h1><p>지금 근처에 같이 시킬 사람을 찾는 글이 없어요. 먹고 싶은 걸 직접 올려 보세요.</p><button class="main" data-act="toS01">먹고 싶은 것 올리기</button>`;
+  const p = S.s03;
+  return `<h1>같이 시키자는 요청</h1>
+    <p class="guide">${noticeText(p)}</p>
+    <table><tr><td>가게</td><td>${esc(p.store)}</td></tr><tr><td>최소주문금액</td><td>${won(p.min_order)}</td></tr>
+    <tr><td>${esc(p.a_name)}님 메뉴</td><td>${esc(p.a_menu)} ${won(p.a_price)}</td></tr>
+    <tr><td>먹을 시간</td><td>${esc(p.eat_time)}</td></tr><tr><td>만날 곳</td><td>${esc(p.place)}</td></tr></table>
+    <label>같은 가게에서 내 메뉴와 가격</label>
+    <div class="row"><div>${field('f_bmenu', '내 메뉴')}</div><div>${field('f_bprice', '가격', 'text', 'inputmode="numeric"')}</div></div>
+    ${S.errors.b ? `<div class="err">내 메뉴와 가격을 적어 주세요.</div>` : ''}
+    ${S.loading ? `<p class="wait">${S.loading}</p>` : `<button class="main" data-act="reply">이 가게에서 같이 시키기</button>`}`;
+}
+
+function S03E1() {
+  return `<h1>같이 시키자는 요청</h1><div class="box error"><p>${esc(S.post.a_name)}님은 이미 다른 사람과 같이 시키기로 했어요.</p></div>
+    <button class="main" data-act="leaveToS01">먹고 싶은 것 올리기</button>`;
+}
+
+function amountTable(p) {
+  const { tip, aShare, bShare, sum } = shares(p);
+  const isA = p.a_id === me.id;
+  return `<table>
+    <tr><td>가게</td><td>${esc(p.store)} (최소주문금액 ${won(p.min_order)})</td></tr>
+    <tr><td>${esc(p.a_name)}님${isA ? ' (나)' : ''}</td><td>${esc(p.a_menu)} ${won(p.a_price)}</td></tr>
+    <tr><td>${esc(p.b_name)}님${isA ? '' : ' (나)'}</td><td>${esc(p.b_menu)} ${won(p.b_price)}</td></tr>
+    <tr><td>합계</td><td>${won(sum)} · 넘어요</td></tr>
+    <tr><td>배달팁 나누기</td><td>${won(tip)} ÷ 2</td></tr>
+    <tr><td><b>${isA ? '내가' : esc(p.a_name) + '님이'} 낼 돈</b></td><td><b>${won(aShare)}</b></td></tr>
+    <tr><td><b>${isA ? esc(p.b_name) + '님이' : '내가'} 낼 돈</b></td><td><b>${won(bShare)}</b></td></tr></table>`;
+}
+const quitBtn = `<button class="sub" data-act="quit">마음이 바뀌었어요. 오늘은 배달시키지 않을래요.</button>`;
+
+function S04() {
+  const p = S.post; const { bShare } = shares(p);
+  if (p.a_id === me.id) {
+    return `<h1>각자 낼 금액</h1>${amountTable(p)}
+      <p class="guide">${esc(p.b_name)}님이 자기 몫 ${won(bShare)}을 먼저 보내면, 받은 뒤에 내가 배달앱에서 주문해요. 이 앱에서는 돈이 오가지 않아요.</p>
+      <button class="main" data-act="toS04P" ${p.b_sent ? '' : 'disabled'}>${esc(p.b_name)}님 몫을 받고 배달앱에서 주문했어요</button>
+      ${p.b_sent ? '' : `<p class="hint">${esc(p.b_name)}님이 보내면 누를 수 있어요.</p>`}${quitBtn}`;
+  }
+  return `<h1>각자 낼 금액</h1>${amountTable(p)}
+    ${p.b_sent
+      ? `<p class="wait">보냈어요. ${esc(p.a_name)}님이 주문하기를 기다리는 중이에요. 주문하면 이 화면이 바뀌어요.</p>`
+      : `<p class="guide">${esc(p.a_name)}님에게 내 몫 ${won(bShare)}을 먼저 보내 주세요. ${esc(p.a_name)}님이 받으면 배달앱에서 주문해요.</p><button class="main" data-act="sent">보냈어요</button>`}
+    ${quitBtn}`;
+}
+
+function B_WAIT() {
+  return `<h1>각자 낼 금액</h1><p class="wait">각자 낼 금액을 계산하는 중…</p>${quitBtn}`;
+}
+
+function S04E1() {
+  const p = S.post; const r = S.pick; const gap = p.min_order - (p.a_price + r.b_price);
+  return `<h1>각자 낼 금액</h1><div class="box error"><p>둘이 합쳐도 최소주문금액까지 ${won(gap)}이 모자라요. 더 담지 않으려면 이번엔 같이 시키지 않는 게 좋아요.</p></div>
+    <button class="main" data-act="notTogether">이번엔 같이 시키지 않기</button>`;
+}
+
+function S04E2() {
+  const p = S.post; const isA = p.a_id === me.id;
+  const who = isA ? (p.b_name || '상대') : p.a_name;
+  return `<h1>각자 낼 금액</h1><div class="box error"><p>${esc(who)}님이 같이 시키기를 그만뒀어요.</p></div>
+    <button class="main" data-act="${isA ? 'reopen' : 'searchAgain'}">다시 찾기</button>`;
+}
+
+function S04P() {
+  const p = S.post; const { bShare } = shares(p); const v = S.drafts.f_confirm || '';
+  return `<h1>${esc(p.b_name)}님 몫을 받았나요?</h1>
+    <p>송금 내역에서 ${won(bShare)}이 들어왔는지 보고, 받았으면 아래 칸에 <b>확인</b> 이라고 적어 주세요.</p>
+    ${field('f_confirm', '', 'text', 'placeholder="확인"')}
+    ${S.errors.confirm ? `<div class="err">'확인'이라고 적어 주세요.</div>` : ''}
+    <button class="main" data-act="ordered" ${v.trim() ? '' : 'disabled'}>받았어요. 주문했어요</button>
+    <button class="sub" data-act="backS04">아직 안 받았어요</button>`;
+}
+
+function S05() {
+  const p = S.post; const isA = p.a_id === me.id;
+  const other = isA ? p.b_name : p.a_name;
+  const myMenu = isA ? p.a_menu : p.b_menu; const otherMenu = isA ? p.b_menu : p.a_menu;
+  const otherCloth = isA ? p.b_cloth : p.a_cloth;
+  const iGot = isA ? p.a_got : p.b_got;
+  if (S.drafts.f_cloth === undefined) S.drafts.f_cloth = (isA ? p.a_cloth : p.b_cloth) || '';
+  const late = isPast(p.eat_time, 10);
+  return `<h1>만나서 받기</h1>
+    <p class="guide"><b>${esc(p.eat_time)} · ${esc(p.place)}에서 만나요.</b></p>
+    <table><tr><td>내 메뉴</td><td>${esc(myMenu)}</td></tr><tr><td>${esc(other)}님 메뉴</td><td>${esc(otherMenu)}</td></tr></table>
+    ${field('f_cloth', '오늘 입은 옷 (상대가 나를 알아볼 수 있게)', 'text', 'placeholder="예: 검은 패딩, 흰 모자"')}
+    <p>${otherCloth ? `${esc(other)}님: ${esc(otherCloth)}` : `${esc(other)}님이 아직 입은 옷을 적지 않았어요.`}</p>
+    ${iGot ? `<p class="wait">${esc(other)}님이 받았는지 기다리는 중…</p>` : `<button class="main" data-act="got">받았어요</button>`}
+    ${late ? `<div class="box error"><p>약속 시간이 10분 지났어요. 만나지 못했다면 알려 주세요.</p><button class="sub" data-act="missed">못 만났어요</button></div>` : ''}`;
+}
+
+function S05P() {
+  const p = S.post; const isA = p.a_id === me.id; const { aShare, bShare } = shares(p);
+  const body = p.status === 'missed'
+    ? `<div class="box error"><p>만나지 못한 일로 남겼어요.</p></div>`
+    : `<p>내 메뉴: ${esc(isA ? p.a_menu : p.b_menu)} · 내가 낸 돈: ${won(isA ? aShare : bShare)} · 더 담지 않았어요.</p>`;
+  return `<h1>같이 시켜 먹기 끝</h1>${body}<button class="main" data-act="home">처음으로</button>`;
+}
+
+const SCREENS = { S01, S02, S03, S03E1, S04, S04E1, S04E2, S04P, S05, S05P, B_WAIT, LOADING: () => `<p class="wait">불러오는 중…</p>` };
+
+let lastHtml = '';
+function render() {
+  const html = `<div class="me">나: ${esc(me.name)}</div>` + SCREENS[view()]();
+  if (html === lastHtml) return;
+  const a = document.activeElement; const fid = a && a.id; let sel = null;
+  try { sel = a && a.selectionStart; } catch (_) {}
+  app.innerHTML = html; lastHtml = html;
+  if (fid) { const el = document.getElementById(fid); if (el) { el.focus(); try { if (sel != null) el.setSelectionRange(sel, sel); } catch (_) {} } }
+}
+
+// ── 서버와 주고받기 ───────────────────────────────────────────────
+async function loadPost() {
+  if (!S.postId) return;
+  const { data, error } = await db.from('posts').select('*').eq('id', S.postId).maybeSingle();
+  if (error) return;
+  if (!data) { setPostId(null); return; }
+  S.post = data;
+  // 둘이 거의 동시에 "받았어요"를 눌러 끝 처리가 빠진 경우를 메운다
+  if (data.status === 'ordered' && data.a_got && data.b_got) await update({ status: 'done' }).catch(() => {});
+  if (data.a_id === me.id && data.status === 'open') {
+    const r = await db.from('replies').select('*').eq('post_id', data.id).order('created_at');
+    S.repliesFail = !!r.error; if (!r.error) S.replies = r.data;
+  }
+}
+
+async function findOpenPost() {
+  const since = new Date(Date.now() - 12 * 3600 * 1000).toISOString();
+  const { data, error } = await db.from('posts').select('*').eq('status', 'open').neq('a_id', me.id)
+    .gt('created_at', since).order('created_at', { ascending: false }).limit(10);
+  if (error) return undefined;
+  return (data || []).find((p) => !isPast(p.eat_time)) || null;
+}
+
+async function tick() {
+  try {
+    if (S.postId) await loadPost();
+    else if (S.local === 'S03' && S.s03) {
+      const { data } = await db.from('posts').select('*').eq('id', S.s03.id).maybeSingle();
+      if (data && data.status !== 'open') { S.post = data; S.local = null; S.postId = null; /* 이미 짝이 됨 */ S._taken = data; }
+    } else if (!S.local) S.banner = await findOpenPost() || null;
+  } catch (_) {}
+  if (S._taken) { app.innerHTML = `<div class="me">나: ${esc(me.name)}</div><h1>같이 시키자는 요청</h1><div class="box error"><p>${esc(S._taken.a_name)}님은 이미 다른 사람과 같이 시키기로 했어요.</p></div><button class="main" data-act="leaveToS01">먹고 싶은 것 올리기</button>`; lastHtml = ''; return; }
+  render();
+}
+
+async function update(fields, extra) {
+  let q = db.from('posts').update(fields).eq('id', S.postId);
+  if (extra) q = extra(q);
+  const { data, error } = await q.select();
+  if (error) throw error;
+  if (data && data[0]) S.post = data[0];
+  return data;
+}
+
+// ── 버튼 ─────────────────────────────────────────────────────────
+const actions = {
+  async post() {
+    const d = S.drafts; const e = {};
+    if (!d.f_store) e.f_store = '가게를 적어 주세요.';
+    if (num(d.f_min) == null) e.f_min = '가게 최소주문금액을 적어 주세요.';
+    if (!d.f_menu) e.f_menu = '내 메뉴를 적어 주세요.';
+    if (num(d.f_price) == null) e.f_price = '메뉴 가격을 적어 주세요. 둘이 합쳐 최소주문금액을 넘는지 계산할 때 써요.';
+    if (!d.f_time) e.f_time = '먹을 시간을 정해 주세요.';
+    if (!d.f_place) e.f_place = '만날 곳을 골라 주세요.';
+    S.errors = e; S.flash = null;
+    if (Object.keys(e).length) return render();
+    S.loading = '근처에 알리는 중…'; render();
+    const row = { a_id: me.id, a_name: me.name, store: d.f_store.trim(), min_order: num(d.f_min), a_menu: d.f_menu.trim(), a_price: num(d.f_price), tip: num(d.f_tip) || 0, eat_time: d.f_time, place: d.f_place };
+    const { data, error } = await db.from('posts').insert(row).select().single();
+    S.loading = null;
+    if (error) { S.flash = 'S01E2'; return render(); }
+    setPostId(data.id); S.post = data; S.replies = null; render(); tick();
+  },
+  async openNotice() { S.local = 'S03'; S.s03 = S.banner; render(); },
+  async stopSearch() { await update({ status: 'cancelled', cancelled_by: me.id }); setPostId(null); S.local = null; render(); },
+  async reload() { S.repliesFail = false; S.replies = null; render(); tick(); },
+  async pick(el) {
+    const r = S.replies.find((x) => x.id === el.dataset.id); if (!r) return;
+    if (S.post.a_price + r.b_price < S.post.min_order) { S.pick = r; S.local = 'S04E1'; return render(); }
+    await update({ status: 'matched', b_id: r.b_id, b_name: r.b_name, b_menu: r.b_menu, b_price: r.b_price, b_sent: false, cancelled_by: null }, (q) => q.eq('status', 'open'));
+    S.local = null; render();
+  },
+  async notTogether() { await update({ status: 'cancelled', cancelled_by: me.id }); setPostId(null); S.local = null; S.pick = null; render(); },
+  async reply() {
+    const d = S.drafts;
+    if (!d.f_bmenu || num(d.f_bprice) == null) { S.errors = { b: true }; return render(); }
+    S.errors = {}; S.loading = '요청을 보내는 중…'; render();
+    const { data: p } = await db.from('posts').select('*').eq('id', S.s03.id).maybeSingle();
+    if (!p || p.status !== 'open') { S.loading = null; S.local = null; S._taken = p || S.s03; return tick(); }
+    const { error } = await db.from('replies').insert({ post_id: p.id, b_id: me.id, b_name: me.name, b_menu: d.f_bmenu.trim(), b_price: num(d.f_bprice) });
+    S.loading = null;
+    if (error) { S.errors = {}; alert('보내지 못했어요. 다시 눌러 주세요.'); return render(); }
+    S.local = null; setPostId(p.id); S.post = p; render();
+  },
+  async sent() { await update({ b_sent: true }); render(); },
+  async quit() {
+    const p = S.post;
+    if (p.status === 'open') await db.from('replies').delete().eq('post_id', p.id).eq('b_id', me.id);
+    else await update({ status: 'cancelled', cancelled_by: me.id });
+    setPostId(null); S.local = null; S.drafts = {}; saveDrafts(); render();
+  },
+  async reopen() {
+    const old = S.post.b_id;
+    if (old) await db.from('replies').delete().eq('post_id', S.post.id).eq('b_id', old);
+    await update({ status: 'open', b_id: null, b_name: null, b_menu: null, b_price: null, b_sent: false, cancelled_by: null });
+    S.replies = null; render(); tick();
+  },
+  async searchAgain() { setPostId(null); S.local = 'S03'; S.s03 = undefined; render(); S.s03 = await findOpenPost(); render(); },
+  async toS04P() { if (!S.post.b_sent) return; S.local = 'S04P'; S.drafts.f_confirm = ''; S.errors = {}; render(); },
+  async backS04() { S.local = null; S.errors = {}; render(); },
+  async ordered() {
+    if ((S.drafts.f_confirm || '').trim() !== '확인') { S.errors = { confirm: true }; return render(); }
+    S.errors = {}; await update({ status: 'ordered' }); S.local = null; render();
+  },
+  async got() {
+    const isA = S.post.a_id === me.id;
+    await update(isA ? { a_got: true } : { b_got: true });
+    if (S.post.a_got && S.post.b_got) await update({ status: 'done' });
+    render();
+  },
+  async missed() { await update({ status: 'missed' }); render(); },
+  async home() { setPostId(null); S.local = null; S.drafts = {}; saveDrafts(); render(); },
+  async toS01() { S.local = null; render(); },
+  async leaveToS01() { S._taken = null; setPostId(null); S.local = null; lastHtml = ''; render(); },
+};
+
+app.addEventListener('click', async (ev) => {
+  const el = ev.target.closest('[data-act]'); if (!el || el.disabled) return;
+  try { await actions[el.dataset.act](el); }
+  catch (_) { alert('잠시 연결이 안 됐어요. 다시 눌러 주세요.'); }
+});
+
+let clothTimer;
+function onInput(ev) {
+  const el = ev.target; if (!el.id || !el.id.startsWith('f_')) return;
+  S.drafts[el.id] = el.value; saveDrafts();
+  if (S.errors[el.id]) { delete S.errors[el.id]; }
+  if (el.id === 'f_confirm') { const b = app.querySelector('[data-act="ordered"]'); if (b) b.disabled = !el.value.trim(); }
+  if (el.id === 'f_cloth' && S.post) {
+    clearTimeout(clothTimer);
+    const isA = S.post.a_id === me.id;
+    clothTimer = setTimeout(() => update(isA ? { a_cloth: el.value } : { b_cloth: el.value }).catch(() => {}), 700);
+  }
+}
+app.addEventListener('input', onInput);
+app.addEventListener('change', onInput);
+
+render();
+tick();
+setInterval(tick, POLL_MS);
