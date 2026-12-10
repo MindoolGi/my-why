@@ -63,6 +63,7 @@ const noticeText = (p) => `${esc(p.a_name)}님이 ${esc(p.store)} ${esc(p.a_menu
 function view() {
   if (!me) return 'S00';
   if (S.local === 'S06') return 'S06';
+  if (S._taken) return 'TAKEN';
   if (S.local === 'S03') return 'S03';
   const p = S.post;
   if (!S.postId) return 'S01';
@@ -98,10 +99,11 @@ function S00() {
     ${e[id] ? `<div class="err">${esc(e[id])}</div>` : ''}</div>`;
   const label = su ? '가입하기' : '로그인';
   return `<div class="auth">
-    <div class="auth-brand"><span class="auth-mark"><i></i><i></i></span><span class="auth-name">같이 시켜 먹기</span></div>
+    <div class="auth-hero"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i>
+    <div class="auth-brand"><span class="auth-mark light"><i></i><i></i></span><span class="auth-name">같이 시켜 먹기</span></div>
     <h1>${label}</h1>
-    <p class="auth-lead">같은 가게에서 같이 시킬 근처 자취생을 찾으려면 먼저 들어와 주세요.</p>
-    <form data-act="${su ? 'signup' : 'login'}" novalidate>
+    <p class="auth-lead">같은 가게에서 같이 시킬 근처 자취생을 찾으려면 먼저 들어와 주세요.</p></div>
+    <div class="auth-sheet"><form data-act="${su ? 'signup' : 'login'}" novalidate>
       ${af('f_email', '이메일', 'email', 'autocomplete="email" inputmode="email" placeholder="you@example.com"')}
       ${af('f_pw', `비밀번호${su ? ' <small>6자 이상</small>' : ''}`, 'password', `autocomplete="${su ? 'new-password' : 'current-password'}"`, false)}
       ${su ? af('f_nick', '별명 <small>같이 시킬 사람에게 보여요</small>', 'text', 'autocomplete="nickname" placeholder="예: 떡볶이러버"') : ''}
@@ -109,7 +111,7 @@ function S00() {
       <button class="auth-primary" type="submit" ${S.loading ? 'disabled' : ''}>${S.loading ? esc(S.loading) : label}</button>
     </form>
     <button class="auth-switch" type="button" data-act="toggleSignup">${su ? '이미 가입했어요 — <b>로그인</b>' : '처음이에요 — <b>가입하기</b>'}</button>
-  </div>`;
+  </div></div>`;
 }
 
 function S06() {
@@ -260,24 +262,33 @@ function S05P() {
   return `<h1>같이 시켜 먹기 끝</h1>${body}<button class="main" data-act="home">처음으로</button>`;
 }
 
-const SCREENS = { S00, S06, S01, S02, S03, S03E1, S04, S04E1, S04E2, S04P, S05, S05P, B_WAIT, LOADING: () => `<p class="wait">불러오는 중…</p>` };
+const TAKEN = () => `<h1>같이 시키자는 요청</h1><div class="box error"><p>${esc(S._taken.a_name)}님은 이미 다른 사람과 같이 시키기로 했어요.</p></div><button class="main" data-act="leaveToS01">먹고 싶은 것 올리기</button>`;
+const SCREENS = { TAKEN, S00, S06, S01, S02, S03, S03E1, S04, S04E1, S04E2, S04P, S05, S05P, B_WAIT, LOADING: () => `<p class="wait">불러오는 중…</p>` };
 
-// 머리띠: 서비스 이름 + 내 정보(S06으로 가는 길)
-const topBar = (withMe) => `<header class="top"><span class="brand"><span class="auth-mark"><i></i><i></i></span>같이 시켜 먹기</span>` +
-  (withMe ? `<a href="#" class="me-link" data-act="toMe" aria-label="내 정보"><span class="avatar">${esc(Array.from(me.name)[0] || '?')}</span>내 정보</a>` : '') + `</header>`;
+// 머리띠: 서비스 이름
+const topBar = () => `<header class="top"><span class="brand"><span class="auth-mark"><i></i><i></i></span>같이 시켜 먹기</span></header>`;
+// 아래 탭: 홈(지금 하던 화면) · 내 정보(S06)
+const ICON_HOME = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9v11h4.5v-6h4v6h4.5V9"/></svg>';
+const ICON_ME = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.4-3.8 4.2-5.8 7.5-5.8s6.1 2 7.5 5.8"/></svg>';
+const tabBar = (v) => `<nav class="tabbar"><button class="tab${v !== 'S06' ? ' on' : ''}" data-act="tabHome">${ICON_HOME}<span>홈</span></button>` +
+  `<button class="tab${v === 'S06' ? ' on' : ''}" data-act="toMe">${ICON_ME}<span>내 정보</span></button></nav>`;
 
-let lastHtml = '';
+let lastHtml = '', lastView = '';
 function render() {
   const v = view();
-  const head = me ? topBar(v !== 'S06') : '';
-  const html = head + SCREENS[v]();
-  if (html === lastHtml) return;
+  const inner = (me ? topBar() : '') + SCREENS[v]();
+  const tabs = me ? tabBar(v) : '';
+  const key = v + '|' + inner + tabs;
+  if (key === lastHtml) return;
+  const sc = app.querySelector('.scroll'); const top = sc && v === lastView ? sc.scrollTop : 0;
   const a = document.activeElement; const fid = a && a.id; let sel = null;
   try { sel = a && a.selectionStart; } catch (_) {}
   document.body.classList.toggle('auth-mode', v === 'S00');
-  app.innerHTML = html; lastHtml = html;
+  app.innerHTML = `<div class="scroll${v !== lastView ? ' enter' : ''}">${inner}</div>${tabs}`;
+  lastHtml = key; lastView = v;
+  app.querySelector('.scroll').scrollTop = top;
   const pw = document.getElementById('f_pw'); if (pw) pw.value = S.pw;
-  if (fid) { const el = document.getElementById(fid); if (el) { el.focus(); try { if (sel != null) el.setSelectionRange(sel, sel); } catch (_) {} } }
+  if (fid) { const el = document.getElementById(fid); if (el) { el.focus({ preventScroll: true }); try { if (sel != null) el.setSelectionRange(sel, sel); } catch (_) {} } }
 }
 
 // ── 서버와 주고받기 ───────────────────────────────────────────────
@@ -312,7 +323,6 @@ async function tick() {
       if (data && data.status !== 'open') { S.post = data; S.local = null; S.postId = null; /* 이미 짝이 됨 */ S._taken = data; }
     } else if (!S.local) S.banner = await findOpenPost() || null;
   } catch (_) {}
-  if (S._taken) { app.innerHTML = `${topBar(true)}<h1>같이 시키자는 요청</h1><div class="box error"><p>${esc(S._taken.a_name)}님은 이미 다른 사람과 같이 시키기로 했어요.</p></div><button class="main" data-act="leaveToS01">먹고 싶은 것 올리기</button>`; lastHtml = ''; return; }
   render();
 }
 
@@ -349,7 +359,8 @@ const actions = {
     if (!data.session) { S.signup = false; S.errors = { auth: '가입 확인 메일을 보냈어요. 메일의 링크를 누른 뒤 로그인해 주세요.' }; return render(); }
     S.pw = ''; setMe(data.user); render(); tick();
   },
-  async toMe() { S.prevLocal = S.local; S.local = 'S06'; S.meMsg = null; S.drafts.f_newnick = ''; render(); },
+  async tabHome() { if (S.local === 'S06') return actions.meBack(); },
+  async toMe() { if (S.local === 'S06') return; S.prevLocal = S.local; S.local = 'S06'; S.meMsg = null; S.drafts.f_newnick = ''; render(); },
   async meBack() { S.local = S.prevLocal || null; S.meMsg = null; lastHtml = ''; render(); },
   async saveNick() {
     const nick = (S.drafts.f_newnick || '').trim();
