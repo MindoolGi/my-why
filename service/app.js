@@ -34,7 +34,9 @@ const S = {
   local: null,          // 'S03' | 'S04E1' | 'S04P' — 서버 상태와 무관하게 잠깐 보이는 화면
   pick: null,           // S04 에러 ①을 띄운 응답
   s03: null,            // S03에서 보는 글 (undefined = 불러오는 중, null = 없음)
-  banner: null,         // S01 위 알림
+  openList: null,       // S07 실시간: 열린 글 목록 (null = 아직 못 불러옴)
+  listFail: false,
+  homeLocal: null,      // 홈 탭으로 돌아갈 때 되살릴 화면 (S04E1 / S04P)
   drafts: JSON.parse(localStorage.getItem('drafts') || '{}'),
   errors: {},
   flash: null,
@@ -63,6 +65,7 @@ const noticeText = (p) => `${esc(p.a_name)}님이 ${esc(p.store)} ${esc(p.a_menu
 function view() {
   if (!me) return 'S00';
   if (S.local === 'S06') return 'S06';
+  if (S.local === 'LIST') return 'LIST';
   if (S._taken) return 'TAKEN';
   if (S.local === 'S03') return 'S03';
   const p = S.post;
@@ -130,7 +133,6 @@ function S01() {
   const empty = !['f_store', 'f_min', 'f_menu', 'f_price', 'f_tip', 'f_time', 'f_place'].some((k) => d[k]);
   return `
   <h1>먹고 싶은 것 올리기</h1>
-  ${S.banner ? `<button class="notice" data-act="openNotice">${noticeText(S.banner)}</button>` : ''}
   ${empty ? `<p class="guide">혼자 시키기엔 최소주문금액이 높을 때, 같은 가게에서 같이 시킬 근처 자취생을 찾아 드려요. 가게와 금액은 배달앱에서 보고 적어 주세요.</p>` : ''}
   ${field('f_store', '가게')}
   ${field('f_min', '가게 최소주문금액', 'text', 'inputmode="numeric" placeholder="예: 14000"')}
@@ -262,16 +264,33 @@ function S05P() {
   return `<h1>같이 시켜 먹기 끝</h1>${body}<button class="main" data-act="home">처음으로</button>`;
 }
 
+function LIST() {
+  const L = S.openList; const busy = !!S.postId;
+  let body;
+  if (S.listFail && !L) body = `<div class="box error"><p>같이 시키자는 요청을 보여 드리지 못했어요.</p><button class="sub" data-act="reloadList">다시 보기</button></div>`;
+  else if (L === null) body = `<p class="wait">요청을 불러오는 중…</p>`;
+  else if (!L.length) body = `<p>지금 근처에 같이 시킬 사람을 찾는 글이 없어요. 먹고 싶은 걸 직접 올려 보세요.</p>${busy ? '' : '<button class="main" data-act="tabHome">먹고 싶은 것 올리기</button>'}`;
+  else body = (busy ? `<div class="box error"><p>지금 같이 시키는 중인 건이 있어요. 끝나거나 그만둔 뒤에 응할 수 있어요.</p></div>` : '') +
+    `<div class="list">${L.map((p) => `<button class="item" data-act="openPost" data-id="${p.id}" ${busy ? 'disabled' : ''}><span class="item-store">${esc(p.store)}</span><span class="item-menu">${esc(p.a_menu)}</span></button>`).join('')}</div>`;
+  return `<h1>실시간</h1>${body}`;
+}
+
 const TAKEN = () => `<h1>같이 시키자는 요청</h1><div class="box error"><p>${esc(S._taken.a_name)}님은 이미 다른 사람과 같이 시키기로 했어요.</p></div><button class="main" data-act="leaveToS01">먹고 싶은 것 올리기</button>`;
-const SCREENS = { TAKEN, S00, S06, S01, S02, S03, S03E1, S04, S04E1, S04E2, S04P, S05, S05P, B_WAIT, LOADING: () => `<p class="wait">불러오는 중…</p>` };
+const SCREENS = { LIST, TAKEN, S00, S06, S01, S02, S03, S03E1, S04, S04E1, S04E2, S04P, S05, S05P, B_WAIT, LOADING: () => `<p class="wait">불러오는 중…</p>` };
 
 // 머리띠: 서비스 이름
-const topBar = () => `<header class="top"><span class="brand"><span class="auth-mark"><i></i><i></i></span>같이 시켜 먹기</span></header>`;
+const topBar = () => `<header class="top"><span class="brand"><span class="auth-mark"><i></i><i></i></span>같이 시켜 먹기</span><span class="who">${esc(me.name)}님</span></header>` +
+  (S.switched ? `<div class="box error"><p>다른 창에서 다른 계정으로 로그인해서, 이 창도 <b>${esc(me.name)}</b> 계정으로 바뀌었어요. 두 계정을 같이 쓰려면 한쪽은 시크릿 창에서 열어 주세요.</p><button class="sub" data-act="ackSwitch">알겠어요</button></div>` : '');
 // 아래 탭: 홈(지금 하던 화면) · 내 정보(S06)
 const ICON_HOME = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9v11h4.5v-6h4v6h4.5V9"/></svg>';
 const ICON_ME = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.4-3.8 4.2-5.8 7.5-5.8s6.1 2 7.5 5.8"/></svg>';
-const tabBar = (v) => `<nav class="tabbar"><button class="tab${v !== 'S06' ? ' on' : ''}" data-act="tabHome">${ICON_HOME}<span>홈</span></button>` +
-  `<button class="tab${v === 'S06' ? ' on' : ''}" data-act="toMe">${ICON_ME}<span>내 정보</span></button></nav>`;
+const ICON_LIVE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M13.5 2.5 5 13.5h6l-1 8 8.5-11h-6z"/></svg>';
+const tabBar = (v) => {
+  const cur = v === 'S06' ? 'me' : (v === 'LIST' || v === 'S03' || v === 'TAKEN') ? 'live' : 'home';
+  const n = (S.openList || []).length;
+  const t = (key, act, icon, label, badge = '') => `<button class="tab${cur === key ? ' on' : ''}" data-act="${act}">${icon}${badge}<span>${label}</span></button>`;
+  return `<nav class="tabbar">${t('home', 'tabHome', ICON_HOME, '홈')}${t('live', 'tabLive', ICON_LIVE, '실시간', n ? `<span class="badge">${n > 9 ? '9+' : n}</span>` : '')}${t('me', 'toMe', ICON_ME, '내 정보')}</nav>`;
+};
 
 let lastHtml = '', lastView = '';
 function render() {
@@ -306,12 +325,13 @@ async function loadPost() {
   }
 }
 
-async function findOpenPost() {
+// 열린 글: 12시간 안에 올라왔고, 먹을 시간이 안 지났고, 내가 올린 게 아닌 것 ("근처"는 가상 — PRD 3절)
+async function findOpenPosts() {
   const since = new Date(Date.now() - 12 * 3600 * 1000).toISOString();
   const { data, error } = await db.from('posts').select('*').eq('status', 'open').neq('a_id', me.id)
-    .gt('created_at', since).order('created_at', { ascending: false }).limit(10);
+    .gt('created_at', since).order('created_at', { ascending: false }).limit(50);
   if (error) return undefined;
-  return (data || []).find((p) => !isPast(p.eat_time)) || null;
+  return (data || []).filter((p) => !isPast(p.eat_time));
 }
 
 async function tick() {
@@ -321,7 +341,9 @@ async function tick() {
     else if (S.local === 'S03' && S.s03) {
       const { data } = await db.from('posts').select('*').eq('id', S.s03.id).maybeSingle();
       if (data && data.status !== 'open') { S.post = data; S.local = null; S.postId = null; /* 이미 짝이 됨 */ S._taken = data; }
-    } else if (!S.local) S.banner = await findOpenPost() || null;
+    }
+    const L = await findOpenPosts();
+    if (L === undefined) S.listFail = true; else { S.openList = L; S.listFail = false; }
   } catch (_) {}
   render();
 }
@@ -330,9 +352,17 @@ async function update(fields, extra) {
   let q = db.from('posts').update(fields).eq('id', S.postId);
   if (extra) q = extra(q);
   const { data, error } = await q.select();
-  if (error) throw error;
+  if (error) { console.error('[같이 시켜 먹기] 저장 실패', error); if (isAuthError(error)) { await kickToLogin(error); return []; } throw error; }
   if (data && data[0]) S.post = data[0];
   return data;
+}
+
+// 로그인이 끊겼으면(계정 삭제·만료) 로그인 화면으로 돌려보낸다
+const isAuthError = (e) => !!e && (e.status === 401 || e.code === '42501' || e.code === 'PGRST301' || /JWT|permission denied|row-level security/i.test(e.message || ''));
+async function kickToLogin(e) {
+  console.error('[같이 시켜 먹기] 로그인이 끊김', e);
+  try { await db.auth.signOut(); } catch (_) {}
+  setMe(null); S.errors = { auth: '로그인이 끊겼어요. 다시 로그인해 주세요.' }; render();
 }
 
 // ── 버튼 ─────────────────────────────────────────────────────────
@@ -359,9 +389,13 @@ const actions = {
     if (!data.session) { S.signup = false; S.errors = { auth: '가입 확인 메일을 보냈어요. 메일의 링크를 누른 뒤 로그인해 주세요.' }; return render(); }
     S.pw = ''; setMe(data.user); render(); tick();
   },
-  async tabHome() { if (S.local === 'S06') return actions.meBack(); },
-  async toMe() { if (S.local === 'S06') return; S.prevLocal = S.local; S.local = 'S06'; S.meMsg = null; S.drafts.f_newnick = ''; render(); },
-  async meBack() { S.local = S.prevLocal || null; S.meMsg = null; lastHtml = ''; render(); },
+  async ackSwitch() { S.switched = false; render(); },
+  async tabHome() { const back = S.homeLocal; S.homeLocal = null; S.local = back || null; S.meMsg = null; render(); },
+  async tabLive() { if (S.local === 'S04E1' || S.local === 'S04P') S.homeLocal = S.local; S.local = 'LIST'; render(); tick(); },
+  async toMe() { if (S.local === 'S06') return; if (S.local === 'S04E1' || S.local === 'S04P') S.homeLocal = S.local; S.local = 'S06'; S.meMsg = null; S.drafts.f_newnick = ''; render(); },
+  async meBack() { return actions.tabHome(); },
+  async reloadList() { S.listFail = false; S.openList = null; render(); tick(); },
+  async openPost(el) { if (S.postId) return; const p = (S.openList || []).find((x) => x.id === el.dataset.id); if (!p) return; S.local = 'S03'; S.s03 = p; S.errors = {}; render(); },
   async saveNick() {
     const nick = (S.drafts.f_newnick || '').trim();
     if (!nick) { S.meMsg = '새 별명을 적어 주세요.'; return render(); }
@@ -386,10 +420,14 @@ const actions = {
     const row = { a_id: me.id, a_name: me.name, store: d.f_store.trim(), min_order: num(d.f_min), a_menu: d.f_menu.trim(), a_price: num(d.f_price), tip: num(d.f_tip) || 0, eat_time: d.f_time, place: d.f_place };
     const { data, error } = await db.from('posts').insert(row).select().single();
     S.loading = null;
-    if (error) { S.flash = 'S01E2'; return render(); }
+    if (error) {
+      console.error('[같이 시켜 먹기] 글 올리기 실패', error);
+      const { data: u } = await db.auth.getUser();
+      if (!u || !u.user || isAuthError(error)) return kickToLogin(error);
+      S.flash = 'S01E2'; return render();
+    }
     setPostId(data.id); S.post = data; S.replies = null; render(); tick();
   },
-  async openNotice() { S.local = 'S03'; S.s03 = S.banner; render(); },
   async stopSearch() { await update({ status: 'cancelled', cancelled_by: me.id }); setPostId(null); S.local = null; render(); },
   async reload() { S.repliesFail = false; S.replies = null; render(); tick(); },
   async pick(el) {
@@ -407,7 +445,7 @@ const actions = {
     if (!p || p.status !== 'open') { S.loading = null; S.local = null; S._taken = p || S.s03; return tick(); }
     const { error } = await db.from('replies').insert({ post_id: p.id, b_id: me.id, b_name: me.name, b_menu: d.f_bmenu.trim(), b_price: num(d.f_bprice) });
     S.loading = null;
-    if (error) { S.errors = {}; alert('보내지 못했어요. 다시 눌러 주세요.'); return render(); }
+    if (error) { console.error('[같이 시켜 먹기] 응하기 실패', error); if (isAuthError(error)) return kickToLogin(error); S.errors = {}; alert('보내지 못했어요. 다시 눌러 주세요.'); return render(); }
     S.local = null; setPostId(p.id); S.post = p; render();
   },
   async sent() { await update({ b_sent: true }); render(); },
@@ -423,7 +461,7 @@ const actions = {
     await update({ status: 'open', b_id: null, b_name: null, b_menu: null, b_price: null, b_sent: false, cancelled_by: null });
     S.replies = null; render(); tick();
   },
-  async searchAgain() { setPostId(null); S.local = 'S03'; S.s03 = undefined; render(); S.s03 = await findOpenPost(); render(); },
+  async searchAgain() { setPostId(null); S.local = 'LIST'; render(); tick(); },
   async toS04P() { if (!S.post.b_sent) return; S.local = 'S04P'; S.drafts.f_confirm = ''; S.errors = {}; render(); },
   async backS04() { S.local = null; S.errors = {}; render(); },
   async ordered() {
@@ -472,6 +510,13 @@ app.addEventListener('change', onInput);
 (async () => {
   const { data } = await db.auth.getSession();
   setMe(data.session ? data.session.user : null);
+  // 같은 브라우저의 다른 창·탭에서 로그아웃하거나 다른 계정으로 로그인하면 이 창도 따라간다
+  db.auth.onAuthStateChange((ev, session) => {
+    if (ev === 'SIGNED_OUT' && me) { setMe(null); S.errors = { auth: '다른 창에서 로그아웃했어요. 다시 로그인해 주세요.' }; render(); return; }
+    if (session && session.user && me && session.user.id !== me.id) {
+      setMe(session.user); S.switched = true; lastHtml = ''; render();
+    }
+  });
   render(); tick();
   setInterval(tick, POLL_MS);
 })();
