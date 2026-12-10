@@ -44,6 +44,46 @@
     box-shadow: 0 0 0 2px #fff; animation: pop .35s cubic-bezier(.3,1.6,.5,1); }
   @keyframes pop { from { transform: scale(.3); } to { transform: scale(1); } }
 
+  .foot { flex: none; } .foot:empty { display: none; }
+
+  /* S08 채팅방 목록 */
+  .item.room { gap: 6px; }
+  .room-top, .room-bottom { display: flex; align-items: center; gap: 8px; width: 100%; }
+  .room-top .item-store { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .room-time { margin-left: auto; font-size: 12px; color: #A39A90; }
+  .room-bottom .item-menu { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .room-unread { flex: none; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; line-height: 20px; text-align: center; }
+  .tag { flex: none; padding: 2px 7px; border-radius: 6px; background: #F1EBE4; color: var(--muted); font-size: 11px; font-weight: 600; }
+
+  /* S09 채팅방 */
+  .chat-head { position: sticky; top: -10px; z-index: 2; display: flex; align-items: center; gap: 12px; margin: -10px -20px 6px; padding: 12px 20px;
+    background: rgba(251,247,242,.94); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
+  @media (min-width: 520px) { .chat-head { top: -48px; margin-top: -48px; padding-top: 50px; } }
+  .back { flex: none; padding: 6px 2px; border: none; background: none; font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); cursor: pointer; }
+  .chat-title { display: flex; flex-direction: column; min-width: 0; }
+  .chat-title b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-title span { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .msgs { display: flex; flex-direction: column; gap: 4px; padding: 8px 0 4px; }
+  .chat-empty { margin: 40px 0; text-align: center; color: var(--muted); font-size: 14px; }
+  .join { align-self: center; margin: 8px 0; padding: 4px 11px; border-radius: 999px; background: #F1EBE4; color: var(--muted); font-size: 12px; }
+  .msg { display: flex; flex-direction: column; align-items: flex-start; max-width: 78%; margin-top: 4px; }
+  .msg.mine { align-self: flex-end; align-items: flex-end; }
+  .msg-who { margin: 4px 0 3px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .bubble { padding: 10px 14px; border: 1px solid var(--line); border-radius: 18px 18px 18px 6px; background: var(--card);
+    font-size: 15px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+  .msg.mine .bubble { border-color: transparent; border-radius: 18px 18px 6px 18px; background: var(--ink); color: #fff; }
+  .msg time { margin: 3px 6px 0; font-size: 11px; color: #A39A90; }
+  .composer { display: flex; align-items: center; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line); background: rgba(255,255,255,.96); }
+  @media (min-width: 520px) { .composer { padding-bottom: 24px; } }
+  .composer input { height: 46px; border-radius: 23px; border-color: transparent; background: #F4EEE7; }
+  .composer input:focus { background: #fff; }
+  .composer button { flex: none; display: grid; place-items: center; width: 46px; height: 46px; border: none; border-radius: 50%;
+    background: var(--accent); color: #fff; cursor: pointer; transition: transform .1s; }
+  .composer button:active { transform: scale(.92); }
+  .composer.ended { justify-content: center; color: var(--muted); font-size: 13px; text-align: center; }
+  .chat-err { padding: 8px 16px; background: var(--danger-soft); color: #A93232; font-size: 13px; text-align: center; }
+
   /* S07 실시간 목록 */
   .list { display: flex; flex-direction: column; gap: 10px; }
   .item { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; padding: 16px 44px 16px 18px;

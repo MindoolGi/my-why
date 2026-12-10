@@ -20,6 +20,7 @@ function setMe(user) {
   me = user ? { id: user.id, email: user.email, name: (user.user_metadata && user.user_metadata.nickname) || String(user.email).split('@')[0] } : null;
   S.postId = me ? localStorage.getItem('postId:' + me.id) : null;
   S.post = null; S.replies = null; S.local = null; S.errors = {}; S.flash = null; S.loading = null;
+  S.rooms = null; S.chatId = null; S.msgs = null; S.joins = [];
 }
 
 // ── 상태 ──────────────────────────────────────────────────────────
@@ -37,6 +38,10 @@ const S = {
   openList: null,       // S07 실시간: 열린 글 목록 (null = 아직 못 불러옴)
   listFail: false,
   homeLocal: null,      // 홈 탭으로 돌아갈 때 되살릴 화면 (S04E1 / S04P)
+  rooms: null,          // S08 채팅방 목록 [{ p, msgs }] (null = 아직 못 불러옴)
+  roomsFail: false,
+  chatId: null,         // S09 열어 둔 방(= 글 id)
+  msgs: null, joins: [], chatErr: false, toBottom: false,
   drafts: JSON.parse(localStorage.getItem('drafts') || '{}'),
   errors: {},
   flash: null,
@@ -66,6 +71,8 @@ function view() {
   if (!me) return 'S00';
   if (S.local === 'S06') return 'S06';
   if (S.local === 'LIST') return 'LIST';
+  if (S.local === 'ROOMS') return 'ROOMS';
+  if (S.local === 'CHAT') return 'CHAT';
   if (S._taken) return 'TAKEN';
   if (S.local === 'S03') return 'S03';
   const p = S.post;
@@ -253,6 +260,7 @@ function S05() {
     ${field('f_cloth', '오늘 입은 옷 (상대가 나를 알아볼 수 있게)', 'text', 'placeholder="예: 검은 패딩, 흰 모자"')}
     <p>${otherCloth ? `${esc(other)}님: ${esc(otherCloth)}` : `${esc(other)}님이 아직 입은 옷을 적지 않았어요.`}</p>
     ${iGot ? `<p class="wait">${esc(other)}님이 받았는지 기다리는 중…</p>` : `<button class="main" data-act="got">받았어요</button>`}
+    <button class="sub" data-act="openChat" data-id="${p.id}">채팅방 열기</button>
     ${late ? `<div class="box error"><p>약속 시간이 10분 지났어요. 만나지 못했다면 알려 주세요.</p><button class="sub" data-act="missed">못 만났어요</button></div>` : ''}`;
 }
 
@@ -275,8 +283,54 @@ function LIST() {
   return `<h1>실시간</h1>${body}`;
 }
 
+// ── 채팅 (S08 목록 · S09 방) ─────────────────────────────────────
+const ENDED = ['done', 'missed', 'cancelled'];
+const seenKey = () => 'seen:' + me.id;
+const getSeen = () => JSON.parse(localStorage.getItem(seenKey()) || '{}');
+const unreadOf = (r) => { const t = getSeen()[r.p.id] || ''; return r.msgs.filter((m) => m.sender_id !== me.id && m.created_at > t).length; };
+const hhmm = (iso) => { const d = new Date(iso), n = new Date(); const t = d.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false });
+  return d.toDateString() === n.toDateString() ? t : (d.getMonth() + 1) + '/' + d.getDate(); };
+const goneDate = (p) => { const d = new Date(new Date(p.ended_at || p.created_at).getTime() + 7 * 864e5); return (d.getMonth() + 1) + '월 ' + d.getDate() + '일'; };
+
+function ROOMS() {
+  let body;
+  if (S.roomsFail && !S.rooms) body = `<div class="box error"><p>채팅방을 보여 드리지 못했어요.</p><button class="sub" data-act="reloadRooms">다시 보기</button></div>`;
+  else if (!S.rooms) body = `<p class="wait">채팅방을 불러오는 중…</p>`;
+  else if (!S.rooms.length) body = `<p>아직 들어간 채팅방이 없어요. 먹고 싶은 것을 올리거나, 실시간에서 같이 시키기를 하면 생겨요.</p>`;
+  else body = `<div class="list">${S.rooms.map((r) => {
+    const last = r.msgs[0]; const n = unreadOf(r); const ended = ENDED.includes(r.p.status);
+    return `<button class="item room" data-act="openChat" data-id="${r.p.id}">
+      <span class="room-top"><span class="item-store">${esc(r.p.store)}</span>${ended ? '<span class="tag">끝남</span>' : ''}<span class="room-time">${last ? hhmm(last.created_at) : ''}</span></span>
+      <span class="room-bottom"><span class="item-menu">${last ? esc((last.sender_id === me.id ? '나' : last.sender_name) + ': ' + last.body) : esc(r.p.a_menu) + ' · 아직 대화가 없어요'}</span>${n ? `<span class="room-unread">${n > 99 ? '99+' : n}</span>` : ''}</span>
+    </button>`; }).join('')}</div>`;
+  return `<h1>채팅방</h1>${body}`;
+}
+
+function CHAT() {
+  const r = (S.rooms || []).find((x) => x.p.id === S.chatId); if (!r) return `<p class="wait">채팅방을 불러오는 중…</p>`;
+  const p = r.p;
+  const members = [p.a_name].concat(p.status === 'open' ? S.joins.map((j) => j.b_name) : (p.b_name ? [p.b_name] : []));
+  const joins = (p.status === 'open' ? S.joins : S.joins.filter((j) => j.b_id === p.b_id)).map((j) => ({ kind: 'join', at: j.created_at, name: j.b_name }));
+  const items = (S.msgs || []).map((m) => ({ kind: 'msg', at: m.created_at, m })).concat(joins).sort((a, b) => a.at < b.at ? -1 : 1);
+  const list = S.msgs === null ? `<p class="wait">대화를 불러오는 중…</p>`
+    : !S.msgs.length && !joins.length ? `<p class="chat-empty">아직 대화가 없어요. 만날 곳이나 시간을 이야기해 보세요.</p>`
+    : items.map((it) => it.kind === 'join' ? `<div class="join">${esc(it.name)}님이 들어왔어요</div>`
+      : `<div class="msg${it.m.sender_id === me.id ? ' mine' : ''}">${it.m.sender_id === me.id ? '' : `<div class="msg-who">${esc(it.m.sender_name)}</div>`}<div class="bubble">${esc(it.m.body)}</div><time>${hhmm(it.m.created_at)}</time></div>`).join('');
+  if (S.msgs && S.msgs.length) { const seen = getSeen(); seen[p.id] = S.msgs[S.msgs.length - 1].created_at; localStorage.setItem(seenKey(), JSON.stringify(seen)); }
+  return `<div class="chat-head"><button class="back" data-act="tabChat">‹ 채팅방</button>
+    <div class="chat-title"><b>${esc(p.store)} · ${esc(p.a_menu)}</b><span>${members.map(esc).join(', ')} (${members.length}명)</span></div></div>
+    <div class="msgs">${list}</div>`;
+}
+const ICON_SEND = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg>';
+function chatFoot() {
+  const r = (S.rooms || []).find((x) => x.p.id === S.chatId);
+  if (r && ENDED.includes(r.p.status)) return `<div class="composer ended">끝난 대화예요. 읽기만 할 수 있어요. ${goneDate(r.p)}에 사라져요.</div>`;
+  return (S.chatErr ? `<div class="chat-err">보내지 못했어요. 다시 보내 주세요.</div>` : '') +
+    `<form class="composer" data-act="sendChat"><input id="f_chat" autocomplete="off" maxlength="500" placeholder="메시지 보내기"><button type="submit" aria-label="보내기">${ICON_SEND}</button></form>`;
+}
+
 const TAKEN = () => `<h1>같이 시키자는 요청</h1><div class="box error"><p>${esc(S._taken.a_name)}님은 이미 다른 사람과 같이 시키기로 했어요.</p></div><button class="main" data-act="leaveToS01">먹고 싶은 것 올리기</button>`;
-const SCREENS = { LIST, TAKEN, S00, S06, S01, S02, S03, S03E1, S04, S04E1, S04E2, S04P, S05, S05P, B_WAIT, LOADING: () => `<p class="wait">불러오는 중…</p>` };
+const SCREENS = { ROOMS, CHAT, LIST, TAKEN, S00, S06, S01, S02, S03, S03E1, S04, S04E1, S04E2, S04P, S05, S05P, B_WAIT, LOADING: () => `<p class="wait">불러오는 중…</p>` };
 
 // 머리띠: 서비스 이름
 const topBar = () => `<header class="top"><span class="brand"><span class="auth-mark"><i></i><i></i></span>같이 시켜 먹기</span><span class="who">${esc(me.name)}님</span></header>` +
@@ -284,30 +338,44 @@ const topBar = () => `<header class="top"><span class="brand"><span class="auth-
 // 아래 탭: 홈(지금 하던 화면) · 내 정보(S06)
 const ICON_HOME = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9v11h4.5v-6h4v6h4.5V9"/></svg>';
 const ICON_ME = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.4-3.8 4.2-5.8 7.5-5.8s6.1 2 7.5 5.8"/></svg>';
+const ICON_CHAT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4.5 5.5h15v10h-8l-4.5 3.5v-3.5h-2.5z"/></svg>';
 const ICON_LIVE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M13.5 2.5 5 13.5h6l-1 8 8.5-11h-6z"/></svg>';
 const tabBar = (v) => {
-  const cur = v === 'S06' ? 'me' : (v === 'LIST' || v === 'S03' || v === 'TAKEN') ? 'live' : 'home';
+  const cur = v === 'S06' ? 'me' : (v === 'LIST' || v === 'S03' || v === 'TAKEN') ? 'live' : (v === 'ROOMS' || v === 'CHAT') ? 'chat' : 'home';
+  const u = (S.rooms || []).reduce((a, r) => a + unreadOf(r), 0);
   const n = (S.openList || []).length;
   const t = (key, act, icon, label, badge = '') => `<button class="tab${cur === key ? ' on' : ''}" data-act="${act}">${icon}${badge}<span>${label}</span></button>`;
-  return `<nav class="tabbar">${t('home', 'tabHome', ICON_HOME, '홈')}${t('live', 'tabLive', ICON_LIVE, '실시간', n ? `<span class="badge">${n > 9 ? '9+' : n}</span>` : '')}${t('me', 'toMe', ICON_ME, '내 정보')}</nav>`;
+  return `<nav class="tabbar">${t('home', 'tabHome', ICON_HOME, '홈')}${t('live', 'tabLive', ICON_LIVE, '실시간', n ? `<span class="badge">${n > 9 ? '9+' : n}</span>` : '')}${t('chat', 'tabChat', ICON_CHAT, '채팅방', u ? `<span class="badge">${u > 9 ? '9+' : u}</span>` : '')}${t('me', 'toMe', ICON_ME, '내 정보')}</nav>`;
 };
 
-let lastHtml = '', lastView = '';
+let lastHtml = '', lastView = '', lastInner = '', lastFoot = '';
 function render() {
   const v = view();
-  const inner = (me ? topBar() : '') + SCREENS[v]();
-  const tabs = me ? tabBar(v) : '';
-  const key = v + '|' + inner + tabs;
+  const inner = (me && v !== 'CHAT' ? topBar() : '') + SCREENS[v]();
+  const foot = v === 'CHAT' ? chatFoot() : (me ? tabBar(v) : '');
+  const key = v + '|' + inner + '|' + foot;
   if (key === lastHtml) return;
-  const sc = app.querySelector('.scroll'); const top = sc && v === lastView ? sc.scrollTop : 0;
+  let sc = app.querySelector('.scroll');
+  const full = !sc || v !== lastView || lastHtml === '';
+  const nearBottom = sc ? sc.scrollHeight - sc.scrollTop - sc.clientHeight < 90 : true;
+  const top = sc && v === lastView ? sc.scrollTop : 0;
   const a = document.activeElement; const fid = a && a.id; let sel = null;
   try { sel = a && a.selectionStart; } catch (_) {}
   document.body.classList.toggle('auth-mode', v === 'S00');
-  app.innerHTML = `<div class="scroll${v !== lastView ? ' enter' : ''}">${inner}</div>${tabs}`;
-  lastHtml = key; lastView = v;
-  app.querySelector('.scroll').scrollTop = top;
+  if (full) {
+    app.innerHTML = `<div class="scroll${v !== lastView ? ' enter' : ''}">${inner}</div><div class="foot">${foot}</div>`;
+    const s2 = app.querySelector('.scroll'); setTimeout(() => s2.classList.remove('enter'), 800);
+  } else {
+    if (inner !== lastInner) sc.innerHTML = inner;
+    if (foot !== lastFoot) app.querySelector('.foot').innerHTML = foot;
+  }
+  lastHtml = key; lastView = v; lastInner = inner; lastFoot = foot;
+  sc = app.querySelector('.scroll');
+  if (v === 'CHAT' && (full || nearBottom || S.toBottom)) { sc.scrollTop = sc.scrollHeight; S.toBottom = false; }
+  else if (full) sc.scrollTop = top;
   const pw = document.getElementById('f_pw'); if (pw) pw.value = S.pw;
-  if (fid) { const el = document.getElementById(fid); if (el) { el.focus({ preventScroll: true }); try { if (sel != null) el.setSelectionRange(sel, sel); } catch (_) {} } }
+  const ci = document.getElementById('f_chat'); if (ci && !ci.value && S.drafts.f_chat) ci.value = S.drafts.f_chat;
+  if (fid && (!document.activeElement || document.activeElement.id !== fid)) { const el = document.getElementById(fid); if (el) { el.focus({ preventScroll: true }); try { if (sel != null) el.setSelectionRange(sel, sel); } catch (_) {} } }
 }
 
 // ── 서버와 주고받기 ───────────────────────────────────────────────
@@ -323,6 +391,37 @@ async function loadPost() {
     const r = await db.from('replies').select('*').eq('post_id', data.id).order('created_at');
     S.repliesFail = !!r.error; if (!r.error) S.replies = r.data;
   }
+}
+
+// 내 채팅방: 내가 A이거나, 고른 B이거나, 열린 글에 응한 사람. 끝난(없으면 만든) 때부터 7일 안
+async function loadRooms() {
+  const since = new Date(Date.now() - 8 * 864e5).toISOString();
+  const [mine, reps] = await Promise.all([
+    db.from('posts').select('*').or(`a_id.eq.${me.id},b_id.eq.${me.id}`).gt('created_at', since).order('created_at', { ascending: false }).limit(30),
+    db.from('replies').select('post_id').eq('b_id', me.id).gt('created_at', since),
+  ]);
+  if (mine.error || reps.error) return undefined;
+  let posts = mine.data || []; const have = new Set(posts.map((p) => p.id));
+  const extra = [...new Set((reps.data || []).map((r) => r.post_id))].filter((id) => !have.has(id));
+  if (extra.length) { const x = await db.from('posts').select('*').in('id', extra).eq('status', 'open'); if (!x.error) posts = posts.concat(x.data); }
+  const cutoff = Date.now() - 7 * 864e5;
+  posts = posts.filter((p) => new Date(p.ended_at || p.created_at).getTime() > cutoff);
+  const last = {};
+  if (posts.length) {
+    const m = await db.from('messages').select('post_id,created_at,body,sender_id,sender_name').in('post_id', posts.map((p) => p.id)).order('created_at', { ascending: false }).limit(300);
+    if (!m.error) for (const x of m.data) (last[x.post_id] = last[x.post_id] || []).push(x);
+  }
+  return posts.map((p) => ({ p, msgs: last[p.id] || [] }))
+    .sort((a, b) => ((b.msgs[0] && b.msgs[0].created_at) || b.p.created_at) > ((a.msgs[0] && a.msgs[0].created_at) || a.p.created_at) ? 1 : -1);
+}
+async function loadChat() {
+  if (!S.chatId) return;
+  if (S.rooms && !S.rooms.find((r) => r.p.id === S.chatId)) { S.local = 'ROOMS'; S.chatId = null; return; } // 나간 방
+  const [m, j] = await Promise.all([
+    db.from('messages').select('*').eq('post_id', S.chatId).order('created_at').limit(500),
+    db.from('replies').select('b_id,b_name,created_at').eq('post_id', S.chatId),
+  ]);
+  if (!m.error) S.msgs = m.data; if (!j.error) S.joins = j.data;
 }
 
 // 열린 글: 12시간 안에 올라왔고, 먹을 시간이 안 지났고, 내가 올린 게 아닌 것 ("근처"는 가상 — PRD 3절)
@@ -342,6 +441,9 @@ async function tick() {
       const { data } = await db.from('posts').select('*').eq('id', S.s03.id).maybeSingle();
       if (data && data.status !== 'open') { S.post = data; S.local = null; S.postId = null; /* 이미 짝이 됨 */ S._taken = data; }
     }
+    const RM = await loadRooms();
+    if (RM === undefined) S.roomsFail = true; else { S.rooms = RM; S.roomsFail = false; }
+    if (S.local === 'CHAT') await loadChat();
     const L = await findOpenPosts();
     if (L === undefined) S.listFail = true; else { S.openList = L; S.listFail = false; }
   } catch (_) {}
@@ -391,6 +493,19 @@ const actions = {
   },
   async ackSwitch() { S.switched = false; render(); },
   async tabHome() { const back = S.homeLocal; S.homeLocal = null; S.local = back || null; S.meMsg = null; render(); },
+  async tabChat() { if (S.local === 'S04E1' || S.local === 'S04P') S.homeLocal = S.local; S.local = 'ROOMS'; S.chatId = null; S.chatErr = false; render(); tick(); },
+  async reloadRooms() { S.roomsFail = false; S.rooms = null; render(); tick(); },
+  async openChat(el) { if (S.local === 'S04E1' || S.local === 'S04P') S.homeLocal = S.local; S.local = 'CHAT'; S.chatId = el.dataset.id; S.msgs = null; S.joins = []; S.chatErr = false; render(); tick(); },
+  async sendChat() {
+    const el = document.getElementById('f_chat'); const body = (el ? el.value : '').trim();
+    if (!body || S.sending) return;
+    S.sending = true;
+    const { error } = await db.from('messages').insert({ post_id: S.chatId, sender_id: me.id, sender_name: me.name, body });
+    S.sending = false;
+    if (error) { console.error('[같이 시켜 먹기] 채팅 보내기 실패', error); if (isAuthError(error) && !(await db.auth.getUser()).data.user) return kickToLogin(error); S.chatErr = true; return render(); }
+    S.chatErr = false; S.drafts.f_chat = ''; saveDrafts(); if (el) { el.value = ''; el.focus(); }
+    S.toBottom = true; await loadChat(); render();
+  },
   async tabLive() { if (S.local === 'S04E1' || S.local === 'S04P') S.homeLocal = S.local; S.local = 'LIST'; render(); tick(); },
   async toMe() { if (S.local === 'S06') return; if (S.local === 'S04E1' || S.local === 'S04P') S.homeLocal = S.local; S.local = 'S06'; S.meMsg = null; S.drafts.f_newnick = ''; render(); },
   async meBack() { return actions.tabHome(); },
